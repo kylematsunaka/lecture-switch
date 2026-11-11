@@ -1,0 +1,52 @@
+[project]
+name = "lecture-switch"
+version = "0.1.0"
+description = "An Anki add-on that switches cards on by lecture from a curriculum pack."
+# Anki 25.07.5 bundles CPython 3.13; the add-on runs inside it.
+requires-python = ">=3.13,<3.14"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "anki==25.7.5",
+  "mypy>=1.13",
+  "pytest>=8.3",
+  "ruff>=0.8",
+]
+
+[tool.uv]
+# Not an installable package: Anki loads src/lecture_switch/ as an add-on folder.
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "C4", "SIM", "I", "N", "UP", "RUF", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest's own assertion style.
+"tests/**" = ["S101"]
+
+[tool.mypy]
+strict = true
+warn_unused_ignores = true
+warn_return_any = true
+mypy_path = "src"
+files = ["src", "tests", "scripts"]
+
+[[tool.mypy.overrides]]
+# Anki's GUI package (PyQt) isn't installed for development; anki_entry is
+# checked by running Anki instead.
+module = ["aqt", "aqt.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+addopts = "-q --strict-markers"
+pythonpath = ["src", "scripts"]
+testpaths = ["tests"]
+markers = [
+  "private_fixture: needs fixtures built from local, gitignored decks (scripts/build_fixtures.py)",
+]

@@ -1,0 +1,15 @@
+# Decks and collections: the school's copyright and personal review history.
+fixtures/private/
+
+# Tooling
+.venv/
+__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+
+# Built by `npm run build` in web/; Anki writes meta.json into the add-on folder.
+src/lecture_switch/web/
+src/lecture_switch/meta.json
+web/node_modules/
