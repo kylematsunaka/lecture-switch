@@ -621,3 +621,71 @@ describe('how a deck is filed', () => {
     expect(await open('Beta blockers')).toBeInTheDocument()
   })
 })
+
+describe('selection', () => {
+  const LESSON: Place = { by: 'deck', deckId: 30 }
+
+  test('ticked rows are switched together from the bar, and Undo puts them back', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={LESSON} />)
+    const list = await results()
+    expect(screen.queryByRole('button', { name: /^Turn \d+ cards? o(ff|n)$/ })).toBeNull()
+    await user.click(within(list).getByRole('checkbox', { name: /^Select all \d+ listed$/ }))
+    const act = screen.getByRole('button', { name: /^Turn \d+ cards? off$/ })
+    await user.click(act)
+    await waitFor(() => expect(api.setSuspended).toHaveBeenCalled())
+    expect(vi.mocked(api.setSuspended).mock.calls.every((call) => call[1])).toBe(true)
+    expect(await within(list).findByText(/cards? turned off\.$/)).toBeInTheDocument()
+    // The bar goes away once the selection is used.
+    expect(screen.queryByRole('button', { name: /^Turn \d+ cards? o(ff|n)$/ })).toBeNull()
+    await user.click(within(list).getByRole('button', { name: 'Undo' }))
+    expect(await within(list).findByText(/^Undid: .* turned on\.$/)).toBeInTheDocument()
+    expect(vi.mocked(api.setSuspended).mock.calls.at(-1)?.[1]).toBe(false)
+  })
+
+  test('one ticked row shows the bar, and Clear puts it away', async () => {
+    const user = userEvent.setup()
+    render(<Harness api={spyApi()} place={LESSON} />)
+    const list = await results()
+    const boxes = within(list).getAllByRole('checkbox', { name: /^Select: / })
+    await user.click(boxes[0]!)
+    expect(screen.getByText('1')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(boxes[0]).not.toBeChecked()
+  })
+})
+
+describe('more states and a wider search', () => {
+  test('Learning, Review and Buried are states to show', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={ANATOMY} query={{ text: 'a', state: 'all', kind: 'all' }} />)
+    await user.click(await screen.findByRole('radio', { name: 'Learning' }))
+    await waitFor(() =>
+      expect(api.searchCards).toHaveBeenCalledWith(expect.objectContaining({ state: 'learning' })),
+    )
+    expect(screen.getByRole('radio', { name: 'Review' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Buried' })).toBeInTheDocument()
+  })
+
+  test('a search inside a folder says so and can be widened to every card', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(
+      <Harness
+        api={api}
+        place={{ by: 'deck', deckId: 30 }}
+        query={{ text: 'zzzz', state: 'all', kind: 'all' }}
+      />,
+    )
+    expect(await screen.findByText(/Searched in MSK Week 1\./)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Search every card' }))
+    await waitFor(() =>
+      expect(api.searchCards).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'zzzz', deckId: null }),
+      ),
+    )
+    expect(screen.queryByText(/Searched in/)).toBeNull()
+  })
+})

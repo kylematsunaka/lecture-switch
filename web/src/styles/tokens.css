@@ -1,8 +1,8 @@
 /*
- * Lecture Switch tokens: Smooth Brain's locked set, so the two study tools read
- * as one family. Technical tone, balanced density, warm earth. IBM Plex Sans +
- * IBM Plex Mono, a muted dusty-blue primary, a clay accent, 12px cards,
- * 10px buttons, 8px inputs, 150-200ms ease-out.
+ * Lecture Switch tokens. Type, radii and motion are Smooth Brain's (IBM Plex
+ * Sans + Mono, 12px cards, 10px buttons, 8px inputs, 150-200ms ease-out).
+ * The light palette is Lecture Switch's own "ink on colour": gray ground,
+ * blue buttons, one amber call to action, ink text on all of them.
  *
  * Dark mode follows Anki's own night mode (the `night-mode` class Anki puts on
  * <html>), not the system setting, so it matches the rest of the window.
@@ -37,20 +37,24 @@
   --color-warning-tint: #f6eedd;
   --color-warning: #97701d;
 
-  --color-bg: var(--sand-50);
-  --color-surface: var(--white);
-  --color-surface-sunken: var(--sand-100);
-  --color-text: var(--ink-800);
-  --color-text-body: var(--ink-600);
-  --color-text-secondary: var(--ink-500);
-  --color-border: var(--sand-300);
-  --color-border-subtle: var(--sand-200);
-  --color-primary: var(--primary-500);
-  --color-primary-hover: var(--primary-600);
-  --color-primary-tint: var(--primary-50);
-  --color-on-primary: #ffffff;
-  --color-focus-ring: var(--ink-800);
-  --color-skeleton: var(--sand-200);
+  /* Ink on colour: gray ground, light panels, one ink for labels and outlines.
+     Blue is a button, amber is the one thing to do next. */
+  --color-bg: #9ca6ab;
+  --color-surface: #f2f4f5;
+  --color-surface-sunken: #e2e6e8;
+  --color-text: #0e1215;
+  --color-text-body: #1b2126;
+  --color-text-secondary: #474e54;
+  --color-border: #0e1215;
+  --color-border-subtle: #c2c8cb;
+  --color-primary: #4b869f;
+  --color-primary-hover: #5d95ad;
+  --color-primary-tint: #d3e3ea;
+  --color-on-primary: #0e1215;
+  --color-accent: #e6ad4d;
+  --color-accent-hover: #ecba66;
+  --color-focus-ring: #0e1215;
+  --color-skeleton: #c2c8cb;
   --color-shadow: 61 56 48;
 
   --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -86,6 +90,8 @@ html.night-mode {
   --color-primary-hover: var(--primary-200);
   --color-primary-tint: #26313c;
   --color-on-primary: #1c1b18;
+  --color-accent: #e6ad4d;
+  --color-accent-hover: #ecba66;
   --color-focus-ring: #f4f1e8;
   --color-skeleton: #302e28;
   --color-success: #8fb79a;

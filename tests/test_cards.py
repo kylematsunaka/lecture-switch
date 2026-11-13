@@ -138,6 +138,19 @@ class TestSearchGroups:
         assert search(collection, state="new").total_groups == 0
         assert search(collection).total_groups == 2
 
+    def test_filters_by_review_and_buried(self, collection: Collection) -> None:
+        add_basic(collection, "fresh", "a", "Deck")
+        seen = add_basic(collection, "seen", "a", "Deck")
+        hidden = add_basic(collection, "hidden", "a", "Deck")
+        paused = add_basic(collection, "paused", "a", "Deck")
+        collection.sched.set_due_date(card_ids(collection, seen), "5")
+        collection.sched.set_due_date(card_ids(collection, paused), "5")
+        collection.sched.suspend_cards(card_ids(collection, paused))
+        collection.sched.bury_cards(card_ids(collection, hidden))
+        assert [g.question for g in search(collection, state="review").groups] == ["seen"]
+        assert [g.question for g in search(collection, state="buried").groups] == ["hidden"]
+        assert search(collection, state="learning").total_groups == 0
+
     def test_a_deck_filter_includes_its_subdecks(self, collection: Collection) -> None:
         add_basic(collection, "in parent", "a", "Anatomy")
         add_basic(collection, "in child", "a", "Anatomy::Upper limb")

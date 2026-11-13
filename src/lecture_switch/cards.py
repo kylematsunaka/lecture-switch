@@ -30,7 +30,7 @@ from anki.consts import (
 from anki.decks import DeckId
 from anki.models import NotetypeId
 
-STATES: Final = ("all", "due", "new", "suspended")
+STATES: Final = ("all", "due", "learning", "new", "review", "buried", "suspended")
 KINDS: Final = ("all", "basic", "cloze", "picture")
 MAX_RESULTS = 200
 MAX_QUERY_CHARS = 200
@@ -451,6 +451,14 @@ def build_query(
         # Anki's "new" includes suspended new cards; here New means ready to learn.
         nodes.append(SearchNode(card_state=SearchNode.CARD_STATE_NEW))
         nodes.append(SearchNode(negated=SearchNode(card_state=SearchNode.CARD_STATE_SUSPENDED)))
+    elif state == "learning":
+        nodes.append(SearchNode(card_state=SearchNode.CARD_STATE_LEARN))
+    elif state == "review":
+        # Seen before and still in play: Anki's "review" also counts suspended ones.
+        nodes.append(SearchNode(card_state=SearchNode.CARD_STATE_REVIEW))
+        nodes.append(SearchNode(negated=SearchNode(card_state=SearchNode.CARD_STATE_SUSPENDED)))
+    elif state == "buried":
+        nodes.append(SearchNode(card_state=SearchNode.CARD_STATE_BURIED))
     elif state == "suspended":
         nodes.append(SearchNode(card_state=SearchNode.CARD_STATE_SUSPENDED))
     if deck_id is not None:

@@ -60,7 +60,15 @@ export interface DecksData {
   currentDeckId: number | null
 }
 
-export const CARD_STATES = ['all', 'due', 'new', 'suspended'] as const
+export const CARD_STATES = [
+  'all',
+  'due',
+  'learning',
+  'new',
+  'review',
+  'buried',
+  'suspended',
+] as const
 export type CardStateFilter = (typeof CARD_STATES)[number]
 
 export const GROUP_KINDS = ['all', 'basic', 'cloze', 'picture'] as const

@@ -95,11 +95,25 @@ function tally(cardIds: readonly number[], states: Record<string, CardState>) {
   return totals
 }
 
+/** Turn a whole row on or off. In the clean-up folder, on also tells the clean-up to leave it on. */
+export async function switchGroup(
+  api: Api,
+  group: CardGroup,
+  turnOn: boolean,
+  restores: boolean,
+): Promise<CardGroup> {
+  if (turnOn && restores) await api.restoreCards(group.cardIds.slice(0, MAX_RESTORE))
+  const states = await setCardsOff(api, group.cardIds, !turnOn)
+  return { ...group, states: tally(group.cardIds, states), due: turnOn ? group.due : 0 }
+}
+
 export function GroupRow({
   api,
   group,
   open,
   restores = false,
+  picked = false,
+  onPick,
   onToggle,
   onChange,
   onTagsChange,
@@ -109,6 +123,9 @@ export function GroupRow({
   open: boolean
   /** In the clean-up folder, turning a card on also tells the clean-up to leave it on. */
   restores?: boolean
+  /** Ticked for the selection bar; no box is shown without `onPick`. */
+  picked?: boolean
+  onPick?: () => void
   onToggle: () => void
   onChange: (group: CardGroup) => void
   /** Tags changed, so tag folders and their counts are out of date. */
@@ -128,50 +145,47 @@ export function GroupRow({
   }
 
   const toggleAll = () => {
-    const turnOn = allOff
-    act(
-      // A restore also tells the clean-up to leave these cards on from now on.
-      (turnOn && restores
-        ? api.restoreCards(group.cardIds.slice(0, MAX_RESTORE))
-        : Promise.resolve(null)
-      )
-        .then(() => setCardsOff(api, group.cardIds, !turnOn))
-        .then((states) =>
-          onChange({
-            ...group,
-            states: tally(group.cardIds, states),
-            due: turnOn ? group.due : 0,
-          }),
-        ),
-    )
+    act(switchGroup(api, group, allOff, restores).then(onChange))
   }
 
   return (
     <li className="ls-row ls-card-row">
-      <button
-        type="button"
-        className="ls-card-summary"
-        aria-expanded={open}
-        aria-controls={detailId}
-        onClick={onToggle}
-      >
-        {group.image !== null ? (
-          <img className="ls-thumb" src={encodeURIComponent(group.image)} alt="" loading="lazy" />
-        ) : (
-          group.kind === 'picture' && (
-            <span className="ls-thumb ls-thumb-empty" aria-hidden="true">
-              <Icon name="image" />
-            </span>
-          )
+      <div className="ls-card-head">
+        {onPick !== undefined && (
+          <label className="ls-card-pick">
+            <input
+              type="checkbox"
+              checked={picked}
+              aria-label={`Select: ${groupTitle(group)}`}
+              onChange={onPick}
+            />
+          </label>
         )}
-        <span className="ls-card-text">
-          <span className="ls-card-question">{groupTitle(group)}</span>
-          <span className="ls-row-meta">{groupKindLabel(group)}</span>
-        </span>
-        {status !== null && (
-          <span className={`ls-chip ls-chip-${status.tone}`}>{status.label}</span>
-        )}
-      </button>
+        <button
+          type="button"
+          className="ls-card-summary"
+          aria-expanded={open}
+          aria-controls={detailId}
+          onClick={onToggle}
+        >
+          {group.image !== null ? (
+            <img className="ls-thumb" src={encodeURIComponent(group.image)} alt="" loading="lazy" />
+          ) : (
+            group.kind === 'picture' && (
+              <span className="ls-thumb ls-thumb-empty" aria-hidden="true">
+                <Icon name="image" />
+              </span>
+            )
+          )}
+          <span className="ls-card-text">
+            <span className="ls-card-question">{groupTitle(group)}</span>
+            <span className="ls-row-meta">{groupKindLabel(group)}</span>
+          </span>
+          {status !== null && (
+            <span className={`ls-chip ls-chip-${status.tone}`}>{status.label}</span>
+          )}
+        </button>
+      </div>
       <div id={detailId} className="ls-card-detail" hidden={!open}>
         {open && (
           <Opened

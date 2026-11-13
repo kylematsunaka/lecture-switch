@@ -1,167 +1,135 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
 import { describe, expect, test, vi } from 'vitest'
-import type { Api } from '../api'
-import type { DeckView } from '../storage'
 import { spyApi } from '../test/support'
 import { DecksTab } from './DecksTab'
 
-function Harness({
-  api,
-  folder = null,
-  view: initialView = 'grid',
-}: {
-  api: Api
-  folder?: number | null
-  view?: DeckView
-}) {
-  const [folderId, setFolderId] = useState<number | null>(folder)
-  const [view, setView] = useState<DeckView>(initialView)
-  return (
-    <DecksTab
-      api={api}
-      view={view}
-      folderId={folderId}
-      onViewChange={setView}
-      onOpenFolder={setFolderId}
-      onSeeCards={vi.fn()}
-      onAddCard={vi.fn()}
-    />
-  )
+const CADAVER = 'Anatomy - cadaver (USUHS)'
+
+const setup = (onSeeCards = vi.fn()) => {
+  const api = spyApi()
+  render(<DecksTab api={api} onSeeCards={onSeeCards} onAddCard={vi.fn()} />)
+  return { api, onSeeCards, user: userEvent.setup() }
 }
 
-const decksList = () => screen.findByRole('list', { name: 'Decks in this folder' })
+const tree = () => screen.findByRole('list', { name: 'Decks and lessons' })
 
 describe('DecksTab', () => {
-  test('the top level shows each deck as a folder with what is due', async () => {
-    render(<Harness api={spyApi()} />)
-    const list = await decksList()
-    const items = within(list).getAllByRole('listitem')
-    expect(items).toHaveLength(4)
-    const anatomy = items[0]!
-    expect(within(anatomy).getByRole('button', { name: 'Open USU Official Anatomy Deck' }))
-    expect(anatomy).toHaveTextContent('67 due')
-    // No switches at the top: a whole deck goes off from inside its folder.
-    expect(within(list).queryByRole('switch')).not.toBeInTheDocument()
+  test('every folder starts open, with a switch on every lesson', async () => {
+    setup()
+    const list = await tree()
+    expect(within(list).getByRole('switch', { name: 'Back' })).toBeChecked()
+    expect(within(list).getByRole('switch', { name: 'Suboccipital Triangle' })).not.toBeChecked()
+    expect(within(list).getByRole('switch', { name: 'MSK Week 1' })).toBeChecked()
+    const today = screen.getByRole('region', { name: 'Today' })
+    expect(today).toHaveTextContent('88')
+    expect(today).toHaveTextContent('9 of 13 lessons')
   })
 
-  test('one primary button studies the deck chosen for you', async () => {
-    const user = userEvent.setup()
-    const api = spyApi()
-    render(<Harness api={api} />)
-    const today = await screen.findByRole('region', { name: 'Due today' })
-    expect(today).toHaveTextContent('88 cards')
-    await user.click(within(today).getByRole('button', { name: 'Study USU Official Anatomy Deck' }))
-    expect(api.study).toHaveBeenCalledWith(10)
-  })
-
-  test('opening folders walks down, and the path walks back', async () => {
-    const user = userEvent.setup()
-    render(<Harness api={spyApi()} />)
-    await user.click(await screen.findByRole('button', { name: 'Open USU Official Anatomy Deck' }))
-    await user.click(
-      await screen.findByRole('button', { name: 'Open Musculoskeletal/Integumentary' }),
-    )
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Musculoskeletal/IntegumentaryMSK/I',
-    )
-    const crumbs = screen.getByRole('navigation', { name: 'Folders' })
-    expect(within(crumbs).getByText('MSK/I').closest('li')).toHaveAttribute('aria-current', 'page')
-    await user.click(within(crumbs).getByRole('button', { name: 'USU Official Anatomy Deck' }))
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('USU Official Anatomy Deck')
-    await user.click(within(crumbs).getByRole('button', { name: 'Decks' }))
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Decks')
-  })
-
-  test('lessons are files with numbers, due counts and on/off switches', async () => {
-    render(<Harness api={spyApi()} folder={14} view="list" />)
-    const list = await decksList()
-    const rows = within(list).getAllByRole('listitem')
-    expect(rows.map((row) => row.querySelector('.ls-item-title')?.textContent)).toEqual([
-      '01Back',
-      '02Vertebral Canal',
-      '03Suboccipital Triangle',
-      '04Posterior Shoulder',
-    ])
-    expect(within(rows[0]!).getByRole('switch', { name: 'Back' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-    expect(rows[0]).toHaveTextContent('38 due')
-    expect(within(rows[2]!).getByRole('switch', { name: 'Suboccipital Triangle' })).toHaveAttribute(
-      'aria-checked',
-      'false',
-    )
-    expect(rows[2]).toHaveTextContent('all suspended')
-  })
-
-  test('a switch suspends the lesson and the counts refresh', async () => {
-    const user = userEvent.setup()
-    const api = spyApi()
-    render(<Harness api={api} folder={14} view="list" />)
-    await decksList()
+  test('clicking a lesson turns it off and says what that did to today', async () => {
+    const { api, user } = setup()
+    await tree()
     await user.click(screen.getByRole('switch', { name: 'Back' }))
     expect(api.switchDeck).toHaveBeenCalledWith(15, false, true)
-    expect(await screen.findByRole('status')).toHaveTextContent('Back is off: 232 cards suspended.')
-    await waitFor(() =>
-      expect(screen.getByRole('switch', { name: 'Back' })).toHaveAttribute('aria-checked', 'false'),
-    )
-    expect(api.deckTree).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Back' })).not.toBeChecked())
+    const bar = screen.getByRole('status')
+    expect(bar).toHaveTextContent('8 of 13 lessons on.')
+    expect(bar).toHaveTextContent(/Turned off Back\. (Today went from 88 to|Still 88)/)
   })
 
-  test("a folder's switch is mixed when some lessons are on, and turns them all on", async () => {
-    const user = userEvent.setup()
-    const api = spyApi()
-    render(<Harness api={api} folder={14} />)
-    const summary = await screen.findByRole('region', { name: 'This folder' })
-    const all = within(summary).getByRole('switch', { name: 'All of Anatomy - cadaver (USUHS)' })
-    expect(all).toHaveAttribute('aria-checked', 'false')
-    expect(all).toHaveAccessibleDescription('2 of 4 lessons on')
-    await user.click(all)
+  test('a partly-on folder says how many are on, and a click turns the rest on', async () => {
+    const { api, user } = setup()
+    await tree()
+    const folder = screen.getByRole('checkbox', { name: CADAVER })
+    expect(folder).toHaveAttribute('aria-checked', 'mixed')
+    expect(folder).toHaveAccessibleDescription('2 of 4 on')
+    await user.click(folder)
     expect(api.switchDeck).toHaveBeenCalledWith(14, true, true)
-  })
-
-  test('grid or list is the student’s choice', async () => {
-    const user = userEvent.setup()
-    render(<Harness api={spyApi()} />)
-    const list = await decksList()
-    expect(list).toHaveClass('ls-grid')
-    await user.click(screen.getByRole('radio', { name: 'List' }))
-    expect(await decksList()).toHaveClass('ls-deck-list')
-  })
-
-  test('a folder whose deck is gone falls back to the top', async () => {
-    render(<Harness api={spyApi()} folder={9999} />)
-    await decksList()
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Decks')
-    expect(screen.getByRole('region', { name: 'Due today' })).toBeInTheDocument()
-  })
-
-  test('a remembered lesson opens the folder it sits in', async () => {
-    render(<Harness api={spyApi()} folder={15} />)
-    await decksList()
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Anatomy - cadaver (USUHS)')
-  })
-
-  test('See cards and Study act on one lesson', async () => {
-    const user = userEvent.setup()
-    const api = spyApi()
-    const onSeeCards = vi.fn()
-    render(
-      <DecksTab
-        api={api}
-        view="list"
-        folderId={14}
-        onViewChange={vi.fn()}
-        onOpenFolder={vi.fn()}
-        onSeeCards={onSeeCards}
-        onAddCard={vi.fn()}
-      />,
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: CADAVER })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
     )
-    await user.click(await screen.findByRole('button', { name: 'Study Back' }))
+    expect(screen.getByRole('status')).toHaveTextContent(
+      `Turned on Suboccipital Triangle, Posterior Shoulder in ${CADAVER}.`,
+    )
+  })
+
+  test('Turn all off switches every deck off, then a lesson can be turned back on', async () => {
+    const { api, user } = setup()
+    await tree()
+    expect(screen.getByRole('button', { name: 'Turn all on' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Turn all off' }))
+    expect(await screen.findByText('Turn on a lesson to start')).toBeInTheDocument()
+    for (const root of [10, 30, 40, 50]) {
+      expect(api.switchDeck).toHaveBeenCalledWith(root, false, true)
+    }
+    expect(screen.getByRole('status')).toHaveTextContent('0 of 13 lessons on.')
+    expect(screen.getByRole('button', { name: 'Turn all off' })).toBeDisabled()
+    await user.click(screen.getByRole('switch', { name: 'Back' }))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('1 of 13 lessons on.'))
+  })
+
+  test('Undo puts back the lessons the last change touched', async () => {
+    const { api, user } = setup()
+    await tree()
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
+    await user.click(screen.getByRole('switch', { name: 'Back' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Back' })).toBeChecked())
+    expect(api.switchDeck).toHaveBeenLastCalledWith(15, true, false)
+    expect(screen.getByRole('status')).toHaveTextContent('Undid: Turned off Back.')
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
+  })
+
+  test('the arrow folds a folder away without switching it', async () => {
+    const { api, user } = setup()
+    await tree()
+    await user.click(screen.getByRole('button', { name: `Collapse ${CADAVER}` }))
+    expect(screen.queryByRole('switch', { name: 'Back' })).not.toBeInTheDocument()
+    expect(api.switchDeck).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: `Expand ${CADAVER}` }))
+    expect(screen.getByRole('switch', { name: 'Back' })).toBeInTheDocument()
+  })
+
+  test('Show: On hides what is off but the folder still reports all of its lessons', async () => {
+    const { user } = setup()
+    const list = await tree()
+    await user.click(screen.getByRole('radio', { name: 'On' }))
+    expect(within(list).queryByRole('switch', { name: 'Suboccipital Triangle' })).toBeNull()
+    expect(screen.getByText(/4 lessons hidden by the Show filter\./)).toBeInTheDocument()
+    const folder = screen.getByRole('checkbox', { name: CADAVER })
+    expect(folder).toHaveAccessibleDescription('2 of 4 on')
+    expect(folder).toHaveTextContent('2 of 4 lessons listed')
+  })
+
+  test('the search finds a lesson and names what is still on out of sight', async () => {
+    const { user } = setup()
+    const list = await tree()
+    await user.type(screen.getByRole('textbox', { name: 'Find a lesson' }), 'vertebral')
+    expect(within(list).getAllByRole('switch')).toHaveLength(1)
+    expect(screen.getByText(/12 lessons hidden by the search\. Still on: /)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(within(list).getByRole('switch', { name: 'Back' })).toBeInTheDocument()
+  })
+
+  test('Study and Cards act on one lesson', async () => {
+    const { api, onSeeCards, user } = setup()
+    await tree()
+    await user.click(screen.getByRole('button', { name: 'Study Back' }))
     expect(api.study).toHaveBeenCalledWith(15)
     await user.click(screen.getByRole('button', { name: 'See cards in Back' }))
     expect(onSeeCards).toHaveBeenCalledWith(15)
+  })
+
+  test('Start studies the deck Anki suggests, with its own count', async () => {
+    const { api, user } = setup()
+    await tree()
+    await user.click(
+      screen.getByRole('button', { name: /^Start \d+ cards in USU Official Anatomy Deck$/ }),
+    )
+    expect(api.study).toHaveBeenCalledWith(10)
   })
 })

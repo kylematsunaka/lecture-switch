@@ -11,17 +11,6 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Decks' })).toBeInTheDocument()
   })
 
-  test('remembers the open folder across a reload', async () => {
-    const user = userEvent.setup()
-    const store = memoryStore()
-    const { unmount } = render(<App api={spyApi()} store={store} />)
-    await user.click(await screen.findByRole('button', { name: 'Open Korean vocabulary' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Korean vocabulary' })).toBeTruthy()
-    unmount()
-    render(<App api={spyApi()} store={store} />)
-    expect(await screen.findByRole('heading', { level: 1, name: 'Korean vocabulary' })).toBeTruthy()
-  })
-
   test('remembers the open tab across a reload', async () => {
     const user = userEvent.setup()
     const store = memoryStore()

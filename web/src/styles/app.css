@@ -102,7 +102,7 @@ body.ls-page {
 }
 
 .ls-app .ls-tab[aria-selected='true'] {
-  color: var(--color-primary);
+  color: var(--color-text);
   border-bottom-color: var(--color-primary);
 }
 
@@ -249,7 +249,7 @@ body.ls-page {
 
 .ls-app .ls-btn-secondary {
   border-color: var(--color-primary);
-  color: var(--color-primary);
+  color: var(--color-text);
 }
 
 .ls-app .ls-btn-secondary:hover:not(:disabled) {
@@ -258,7 +258,7 @@ body.ls-page {
 
 .ls-app .ls-btn-ghost {
   padding: 0 12px;
-  color: var(--color-primary);
+  color: var(--color-text);
 }
 
 .ls-app .ls-btn-ghost:hover:not(:disabled) {
@@ -514,7 +514,7 @@ body.ls-page {
 
 .ls-app .ls-segment input:checked + span {
   background: var(--color-primary-tint);
-  color: var(--color-primary);
+  color: var(--color-text);
 }
 
 .ls-app .ls-segment input:focus-visible + span {
@@ -854,7 +854,7 @@ body.ls-page {
   min-height: 44px;
   padding: 0 8px;
   border-radius: var(--radius-input);
-  color: var(--color-primary);
+  color: var(--color-text);
   font-weight: 500;
   cursor: pointer;
 }
@@ -1173,7 +1173,7 @@ body.ls-page {
 }
 
 .ls-app .ls-picker-option[aria-selected='true'] .ls-picker-leaf {
-  color: var(--color-primary);
+  color: var(--color-text);
 }
 
 .ls-app .ls-picker-parent {
@@ -1216,7 +1216,7 @@ body.ls-page {
 .ls-app .ls-chip-button[aria-pressed='true'] {
   border-color: var(--color-primary) !important;
   background: var(--color-primary-tint);
-  color: var(--color-primary);
+  color: var(--color-text);
 }
 
 /* ── Picture box ── */
@@ -1417,7 +1417,7 @@ body.ls-page {
 
 .ls-app .ls-chip-due {
   border-color: var(--primary-300);
-  color: var(--color-primary);
+  color: var(--color-text);
 }
 
 .ls-app .ls-field-inline .ls-picker {
@@ -1678,4 +1678,465 @@ body.reduce-motion .ls-app *::before,
 body.reduce-motion .ls-app *::after {
   animation: none !important;
   transition: none !important;
+}
+
+/* ── Ink on colour ──
+   Blue (#4b869f) is too light to read as text and too light for white text, so
+   it is only ever a fill, with ink on top. Everything sits on one light panel
+   so no text lands on the gray ground. */
+
+.ls-app .ls-header {
+  border-bottom: 0;
+  margin-bottom: 12px;
+}
+
+.ls-app .ls-tab {
+  color: var(--color-text);
+  border-bottom-width: 3px;
+}
+
+.ls-app .ls-tab[aria-selected='true'] {
+  font-weight: 600;
+  border-bottom-color: var(--color-text);
+}
+
+.ls-app .ls-panel {
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: 20px 24px;
+}
+
+.ls-app .ls-card {
+  border-color: var(--color-border-subtle);
+}
+
+.ls-app .ls-btn-primary,
+.ls-app .ls-btn-secondary,
+.ls-app .ls-btn-start {
+  border: 1.5px solid var(--color-border);
+}
+
+.ls-app .ls-btn-ghost {
+  text-decoration: underline;
+}
+
+.ls-app .ls-btn-start {
+  min-height: 48px;
+  padding: 0 28px;
+  background: var(--color-accent);
+  color: #0e1215;
+  font-size: var(--t-body);
+}
+
+.ls-app .ls-btn-start:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+}
+
+.ls-app .ls-segment input:checked + span {
+  background: var(--color-primary);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.ls-app .ls-switch-track {
+  width: 44px;
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.ls-app .ls-switch-thumb {
+  top: 2.5px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  background: var(--color-text);
+}
+
+.ls-app .ls-switch[aria-checked='true'] .ls-switch-thumb,
+.ls-app .ls-switch-button[aria-checked='true'] .ls-switch-thumb {
+  transform: translateX(19px);
+}
+
+/* ── Decks tab: one tree of switches ── */
+
+.ls-app .ls-today-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 40px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  margin-bottom: 16px;
+}
+
+.ls-app .ls-today-total {
+  display: flex;
+  flex: 1 1 320px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.ls-app .ls-today-word {
+  color: var(--color-text);
+  font: 600 var(--t-h2) / 1.3 var(--font-sans);
+}
+
+.ls-app .ls-today-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0;
+}
+
+.ls-app .ls-today-parts dt {
+  color: var(--color-text-secondary);
+  font: 600 var(--t-micro) / 1.4 var(--font-sans);
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+
+.ls-app .ls-today-parts dd {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--t-h2);
+}
+
+.ls-app .ls-tree-toolbar {
+  align-items: flex-end;
+}
+
+.ls-app .ls-tree-search {
+  display: flex;
+  flex: 0 1 260px;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 4px 0 12px;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-input);
+  background: var(--white);
+  color: #0e1215;
+}
+
+.ls-app .ls-tree-search:focus-within {
+  outline: 3px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.ls-app .ls-tree-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0 !important;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.ls-app .ls-tree-search button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-input);
+  cursor: pointer;
+}
+
+.ls-app .ls-tree-note {
+  padding: 10px 12px;
+  border-radius: var(--radius-input);
+  background: var(--color-surface-sunken);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-tree-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 8px 64px;
+  color: var(--color-text-secondary);
+  font: 600 var(--t-micro) / 1.4 var(--font-sans);
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+
+.ls-app .ls-tree-head-name {
+  flex: 1 1 200px;
+}
+
+.ls-app .ls-tree-head .ls-tree-state {
+  margin-right: 132px;
+}
+
+.ls-app .ls-tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-border);
+}
+
+.ls-app .ls-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 0 4px;
+  min-height: 52px;
+  padding-right: 4px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.ls-app .ls-tree-row:hover {
+  background: var(--color-surface-sunken);
+}
+
+.ls-app .ls-tree-fold {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-input);
+  font-size: 19px;
+}
+
+.ls-app button.ls-tree-fold {
+  cursor: pointer;
+}
+
+.ls-app .ls-tree-fold .ls-ico {
+  transition: transform var(--dur-micro) var(--ease-out);
+}
+
+.ls-app .ls-tree-fold[aria-expanded='true'] .ls-ico {
+  transform: rotate(90deg);
+}
+
+.ls-app .ls-tree-switch {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  min-width: 0;
+  min-height: 52px;
+  border-radius: var(--radius-input);
+  color: var(--color-text);
+  text-align: left;
+}
+
+.ls-app button.ls-tree-switch {
+  cursor: pointer;
+}
+
+.ls-app button.ls-tree-switch:disabled {
+  cursor: progress;
+}
+
+.ls-app .ls-tree-name {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px;
+}
+
+.ls-app .ls-tree-folder .ls-item-name {
+  font-weight: 600;
+}
+
+.ls-app .ls-tree-nums {
+  display: flex;
+  gap: 12px;
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-tree-num {
+  width: 72px;
+  text-align: right;
+}
+
+.ls-app .ls-tree-lab {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ls-app .ls-tree-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 132px;
+  font: 600 var(--t-small) / 1.3 var(--font-sans);
+}
+
+.ls-app .ls-tree-state[data-state='on'] .ls-switch-track {
+  background: var(--color-primary);
+}
+
+.ls-app .ls-tree-state[data-state='on'] .ls-switch-thumb {
+  transform: translateX(19px);
+}
+
+.ls-app .ls-tree-state[data-state='mixed'] .ls-switch-track {
+  background: var(--color-primary-tint);
+}
+
+.ls-app .ls-tree-state[data-state='mixed'] .ls-switch-thumb {
+  transform: translateX(9.5px);
+}
+
+.ls-app .ls-tree-row.ls-off .ls-item-name,
+.ls-app .ls-tree-row.ls-off .ls-tree-nums {
+  color: var(--color-text-secondary);
+}
+
+.ls-app .ls-tree-actions {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  width: 128px;
+}
+
+.ls-app .ls-tree-about {
+  margin-top: 8px;
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-tree-about summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ls-app .ls-tree-about p {
+  max-width: 72ch;
+  padding-bottom: 12px;
+}
+
+.ls-app .ls-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 16px -24px -20px;
+  padding: 10px 24px;
+  border-top: 1.5px solid var(--color-border);
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  background: var(--color-surface);
+}
+
+.ls-app .ls-bar-text {
+  flex: 1 1 260px;
+  color: var(--color-text);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-bar-idle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 20px;
+  border: 1.5px dashed var(--color-text-secondary);
+  border-radius: var(--radius-button);
+  color: var(--color-text-secondary);
+  font-size: var(--t-small);
+}
+
+@media (max-width: 760px) {
+  .ls-app .ls-tree-head {
+    display: none;
+  }
+
+  .ls-app .ls-tree-row {
+    flex-wrap: wrap;
+  }
+
+  .ls-app .ls-tree-num {
+    width: auto;
+    text-align: left;
+  }
+
+  .ls-app .ls-tree-lab {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    color: var(--color-text-secondary);
+    font-family: var(--font-sans);
+  }
+
+  .ls-app .ls-tree-nums {
+    padding-left: 32px;
+  }
+
+  .ls-app .ls-tree-actions {
+    width: auto;
+    margin-left: auto;
+  }
+}
+
+/* ── Cards tab: tick rows, act on them from a pinned bar ── */
+
+.ls-app .ls-card-head {
+  display: flex;
+  align-items: center;
+}
+
+.ls-app .ls-card-head .ls-card-summary {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+}
+
+.ls-app .ls-card-pick {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-left: 4px;
+  cursor: pointer;
+}
+
+.ls-app .ls-card-pick input,
+.ls-app .ls-select-all input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+.ls-app .ls-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding-left: 16px;
+  font-size: var(--t-small);
+  cursor: pointer;
+}
+
+.ls-app .ls-scope-note,
+.ls-app .ls-done-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 12px !important;
 }

@@ -30,7 +30,7 @@ import type {
   SearchAction,
 } from '../types'
 import { errorMessage, useLoad } from '../useLoad'
-import { GroupRow, groupKindLabel, groupStatus, groupTitle } from './GroupRow'
+import { GroupRow, groupKindLabel, groupStatus, groupTitle, switchGroup } from './GroupRow'
 
 export { groupKindLabel, groupStatus, groupTitle }
 
@@ -40,7 +40,10 @@ const MAX_SHOWN = 200
 const STATE_CHOICES: readonly Choice<CardStateFilter>[] = [
   { value: 'all', label: 'All' },
   { value: 'due', label: 'Due' },
+  { value: 'learning', label: 'Learning' },
   { value: 'new', label: 'New' },
+  { value: 'review', label: 'Review' },
+  { value: 'buried', label: 'Buried' },
   { value: 'suspended', label: 'Off' },
 ]
 
@@ -380,13 +383,16 @@ export function CardsTab({
               limit={limit}
               restores={here.by === 'cleanup'}
               busy={busyKey === 'bulk'}
+              scope={query.text !== '' && !isTop(here) ? (crumbs.at(-1)?.label ?? null) : null}
+              onWiden={() => go(TOP_PLACES.deck)}
               onShowMore={() => setLimit(Math.min(limit + PAGE, MAX_SHOWN))}
-              onGroupChange={(group) => {
+              onGroupsChange={(changed) => {
                 if (results.state.status !== 'ready' || results.state.data === null) return
                 const data = results.state.data
+                const byKey = new Map(changed.map((group) => [group.key, group]))
                 results.set({
                   ...data,
-                  groups: data.groups.map((each) => (each.key === group.key ? group : each)),
+                  groups: data.groups.map((each) => byKey.get(each.key) ?? each),
                 })
               }}
               onTagsChange={() => {
@@ -647,8 +653,10 @@ function Results({
   limit,
   restores,
   busy,
+  scope,
+  onWiden,
   onShowMore,
-  onGroupChange,
+  onGroupsChange,
   onTagsChange,
   onBulk,
 }: {
@@ -657,23 +665,75 @@ function Results({
   limit: number
   restores: boolean
   busy: boolean
+  /** The folder a typed search was limited to, or null when it covered everything. */
+  scope: string | null
+  onWiden: () => void
   onShowMore: () => void
-  onGroupChange: (group: CardGroup) => void
+  onGroupsChange: (groups: CardGroup[]) => void
   onTagsChange: () => void
   onBulk: (action: SearchAction, tagName?: string) => void
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null)
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [working, setWorking] = useState(false)
+  const [done, setDone] = useState<{ text: string; undo: (() => void) | null } | null>(null)
   const shown = results.groups.length
+  const chosen = results.groups.filter((group) => picked.has(group.key))
+  const chosenCards = chosen.reduce((sum, group) => sum + group.cardIds.length, 0)
+  const offIn = (group: CardGroup) => group.states.suspended ?? 0
+  const allOff = (group: CardGroup) => offIn(group) === group.cardIds.length
+  const turnOn = chosen.length > 0 && chosen.every(allOff)
+
+  /** Switch rows one after another, then say what happened. */
+  const switchRows = (rows: readonly CardGroup[], on: boolean, text: string, undo: boolean) => {
+    setWorking(true)
+    const changed: CardGroup[] = []
+    const cards = rows.reduce((sum, group) => sum + group.cardIds.length, 0)
+    ;(async () => {
+      for (const group of rows) changed.push(await switchGroup(api, group, on, restores && !undo))
+    })()
+      .then(() => {
+        setDone({
+          text: `${text}${counted(cards, 'card', 'cards')} turned ${on ? 'on' : 'off'}.`,
+          // A row that was partly off can't be put back exactly, so it gets no Undo.
+          undo:
+            undo || rows.some((group) => offIn(group) > 0 && !allOff(group))
+              ? null
+              : () => switchRows(changed, !on, 'Undid: ', true),
+        })
+        setPicked(new Set())
+      })
+      .catch((failure: unknown) => setDone({ text: errorMessage(failure), undo: null }))
+      .finally(() => {
+        if (changed.length > 0) onGroupsChange(changed)
+        setWorking(false)
+      })
+  }
+
+  const scopeLine =
+    scope === null ? null : (
+      <p className="ls-tree-note ls-scope-note">
+        Searched in {scope}.{' '}
+        <button type="button" className="ls-btn ls-btn-ghost ls-btn-small" onClick={onWiden}>
+          Search every card
+        </button>
+      </p>
+    )
 
   if (results.totalGroups === 0) {
     return (
-      <p className="ls-empty" role="status">
-        No cards here match. Clear the search, or choose All for each filter.
-      </p>
+      <>
+        {scopeLine}
+        <p className="ls-empty" role="status">
+          No cards here match. Clear the search, or choose All for each filter.
+        </p>
+      </>
     )
   }
+  const everyPicked = chosen.length === shown
   return (
     <section aria-label="Results">
+      {scopeLine}
       <p className="ls-result-count" role="status">
         {shown === results.totalGroups ? (
           <>
@@ -696,6 +756,31 @@ function Results({
           Only the first 5,000 matching notes were searched. Add words to narrow it down.
         </p>
       )}
+      <label className="ls-select-all">
+        <input
+          type="checkbox"
+          checked={everyPicked}
+          onChange={() =>
+            setPicked(everyPicked ? new Set() : new Set(results.groups.map((group) => group.key)))
+          }
+        />
+        Select all {shown} listed
+      </label>
+      {done !== null && (
+        <p className="ls-tree-note ls-done-note">
+          <span role="status">{done.text}</span>
+          {done.undo !== null && (
+            <button
+              type="button"
+              className="ls-btn ls-btn-ghost ls-btn-small"
+              disabled={working}
+              onClick={done.undo}
+            >
+              Undo
+            </button>
+          )}
+        </p>
+      )}
       {sectionsOf(results.groups).map((section, index) => (
         <section key={`${section.deck}:${index}`} className="ls-result-section">
           <SectionHeading deck={section.deck} />
@@ -707,8 +792,17 @@ function Results({
                 group={group}
                 open={openKey === group.key}
                 restores={restores}
+                picked={picked.has(group.key)}
+                onPick={() =>
+                  setPicked((previous) => {
+                    const next = new Set(previous)
+                    if (next.has(group.key)) next.delete(group.key)
+                    else next.add(group.key)
+                    return next
+                  })
+                }
                 onToggle={() => setOpenKey(openKey === group.key ? null : group.key)}
-                onChange={onGroupChange}
+                onChange={(changed) => onGroupsChange([changed])}
                 onTagsChange={onTagsChange}
               />
             ))}
@@ -725,6 +819,39 @@ function Results({
             Showing the first {MAX_SHOWN}. Narrow the search to see the rest.
           </p>
         ))}
+      {chosen.length > 0 && (
+        <div className="ls-bar">
+          <p className="ls-bar-text">
+            <strong>
+              <span className="ls-num">{chosen.length}</span> selected
+            </strong>
+            {' · '}
+            {counted(chosenCards, 'card', 'cards')}
+          </p>
+          <button
+            type="button"
+            className="ls-btn ls-btn-secondary ls-btn-small"
+            onClick={() => setPicked(new Set())}
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            className="ls-btn ls-btn-primary ls-btn-small"
+            disabled={working}
+            onClick={() =>
+              switchRows(
+                turnOn ? chosen : chosen.filter((group) => !allOff(group)),
+                turnOn,
+                '',
+                false,
+              )
+            }
+          >
+            Turn {counted(chosenCards, 'card', 'cards')} {turnOn ? 'on' : 'off'}
+          </button>
+        </div>
+      )}
     </section>
   )
 }

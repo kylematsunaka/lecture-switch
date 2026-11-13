@@ -160,15 +160,7 @@ export function App({ api, store }: { api: Api; store: PrefsStore | null }) {
           </Message>
         )}
         {view === 'decks' && (
-          <DecksTab
-            api={api}
-            view={prefs.deckView}
-            folderId={prefs.folderId}
-            onViewChange={(deckView) => updatePrefs({ deckView })}
-            onOpenFolder={(folderId) => updatePrefs({ folderId })}
-            onSeeCards={seeCards}
-            onAddCard={() => openTab('add')}
-          />
+          <DecksTab api={api} onSeeCards={seeCards} onAddCard={() => openTab('add')} />
         )}
         {view === 'cards' && (
           <CardsTab
