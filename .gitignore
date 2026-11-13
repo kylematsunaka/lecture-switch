@@ -13,3 +13,6 @@ __pycache__/
 src/lecture_switch/web/
 src/lecture_switch/meta.json
 web/node_modules/
+
+# Curriculum packs a student added in Anki: a school's schedule and card lists.
+src/lecture_switch/user_files/

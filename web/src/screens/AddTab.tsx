@@ -1,16 +1,33 @@
-import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import {
+  useReducer,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react'
+import { EMPTY_MARKS, marksReducer } from '../annotate'
 import type { Api } from '../api'
-import { deckLabel } from '../format'
 import { BridgeFailure } from '../bridge'
 import { blankPreviews, hideSelection } from '../cloze'
 import { LoadError, Message, Segmented, SkeletonRows, type Choice } from '../controls'
+import { DeckPicker } from '../DeckPicker'
 import { Icon } from '../Icon'
-import type { CardKind, DecksData } from '../types'
+import { exportPicture, firstImageFile, loadPicture, type LoadedPicture } from '../picture'
+import { PictureEditor } from '../PictureEditor'
+import type { CardKind, DecksData, PictureInput, PictureSide } from '../types'
 import { errorMessage, useLoad } from '../useLoad'
 
 const KIND_CHOICES: readonly Choice<CardKind>[] = [
   { value: 'basic', label: 'Question and answer' },
   { value: 'cloze', label: 'Fill in the blank' },
+]
+
+const SIDE_CHOICES: readonly Choice<PictureSide>[] = [
+  { value: 'front', label: 'With the question' },
+  { value: 'back', label: 'With the answer' },
 ]
 
 type Status =
@@ -19,20 +36,20 @@ type Status =
   | { kind: 'added'; deckName: string }
   | { kind: 'error'; code: string; message: string }
 
-/** The Add tab's one job: get a card into a deck with nothing to configure. */
-export function AddTab({
-  api,
-  kind,
-  deckId,
-  onKindChange,
-  onDeckChange,
-}: {
-  api: Api
+interface AddSettings {
   kind: CardKind
   deckId: number | null
+  recentDecks: number[]
+  pictureSide: PictureSide
   onKindChange: (kind: CardKind) => void
   onDeckChange: (deckId: number) => void
-}) {
+  onPictureSideChange: (side: PictureSide) => void
+  /** A card went into this deck: it becomes the most recent. */
+  onAdded: (deckId: number) => void
+}
+
+/** The Add tab's one job: get a card into a deck with nothing to configure. */
+export function AddTab({ api, ...settings }: { api: Api } & AddSettings) {
   const decks = useLoad(() => api.decks(), 'decks')
   return (
     <>
@@ -43,15 +60,13 @@ export function AddTab({
       )}
       {decks.state.status === 'ready' &&
         (decks.state.data.decks.length === 0 ? (
-          <p className="ls-empty">No decks to add to yet. Import a deck from the Study tab.</p>
+          <p className="ls-empty">No decks to add to yet. Import a deck from the Decks tab.</p>
         ) : (
           <AddForm
             api={api}
             decks={decks.state.data}
-            kind={kind}
-            deckId={chosenDeck(decks.state.data, deckId)}
-            onKindChange={onKindChange}
-            onDeckChange={onDeckChange}
+            settings={settings}
+            deckId={chosenDeck(decks.state.data, settings.deckId)}
           />
         ))}
     </>
@@ -68,24 +83,51 @@ function chosenDeck(data: DecksData, remembered: number | null): number {
 function AddForm({
   api,
   decks,
-  kind,
+  settings,
   deckId,
-  onKindChange,
-  onDeckChange,
 }: {
   api: Api
   decks: DecksData
-  kind: CardKind
+  settings: AddSettings
   deckId: number
-  onKindChange: (kind: CardKind) => void
-  onDeckChange: (deckId: number) => void
 }) {
+  const { kind, onKindChange, onDeckChange } = settings
   const [front, setFront] = useState('')
   const [back, setBack] = useState('')
   const [tags, setTags] = useState('')
+  const [picture, setPicture] = useState<LoadedPicture | null>(null)
+  const [caption, setCaption] = useState('')
+  const [marks, dispatchMarks] = useReducer(marksReducer, EMPTY_MARKS)
   const [status, setStatus] = useState<Status>({ kind: 'idle' })
   const frontRef = useRef<HTMLTextAreaElement>(null)
   const previews = kind === 'cloze' ? blankPreviews(front) : []
+
+  const takePicture = (file: File | null) => {
+    if (file === null) return
+    loadPicture(file)
+      .then((loaded) => {
+        setPicture(loaded)
+        dispatchMarks({ type: 'clear' })
+        setStatus({ kind: 'idle' })
+      })
+      .catch((error: unknown) =>
+        setStatus({ kind: 'error', code: 'picture', message: errorMessage(error) }),
+      )
+  }
+
+  const removePicture = () => {
+    setPicture(null)
+    setCaption('')
+    dispatchMarks({ type: 'clear' })
+  }
+
+  // A screenshot pasted anywhere in the form becomes the picture.
+  const onPaste = (event: ClipboardEvent<HTMLFormElement>) => {
+    const file = firstImageFile(event.clipboardData.files)
+    if (file === null) return
+    event.preventDefault()
+    takePicture(file)
+  }
 
   const submit = (allowDuplicate: boolean) => {
     if (front.trim() === '') {
@@ -100,12 +142,24 @@ function AddForm({
       frontRef.current?.focus()
       return
     }
+    let pictureInput: PictureInput | null = null
+    if (picture !== null) {
+      try {
+        const saved = exportPicture(picture, marks.marks)
+        pictureInput = { ...saved, side: settings.pictureSide, caption: caption.trim() }
+      } catch (error) {
+        setStatus({ kind: 'error', code: 'picture', message: errorMessage(error) })
+        return
+      }
+    }
     setStatus({ kind: 'saving' })
     api
-      .addCard({ kind, deckId, front, back, tags, allowDuplicate })
+      .addCard({ kind, deckId, front, back, tags, allowDuplicate, picture: pictureInput })
       .then((added) => {
         setFront('')
         setBack('')
+        removePicture()
+        settings.onAdded(deckId)
         setStatus({ kind: 'added', deckName: added.deckName })
         frontRef.current?.focus()
       })
@@ -147,25 +201,23 @@ function AddForm({
   }
 
   return (
-    <form className="ls-form" onSubmit={onSubmit} onKeyDown={onKeyDown} noValidate>
+    <form
+      className="ls-form"
+      onSubmit={onSubmit}
+      onKeyDown={onKeyDown}
+      onPaste={onPaste}
+      noValidate
+    >
+      <DeckPicker
+        label="Deck"
+        decks={decks.decks}
+        value={deckId}
+        recent={settings.recentDecks}
+        onChange={(id) => {
+          if (id !== null) onDeckChange(id)
+        }}
+      />
       <Segmented legend="Type" options={KIND_CHOICES} value={kind} onChange={onKindChange} />
-      <div className="ls-field">
-        <label className="ls-label" htmlFor="ls-add-deck">
-          Deck
-        </label>
-        <select
-          id="ls-add-deck"
-          className="ls-input"
-          value={deckId}
-          onChange={(event) => onDeckChange(Number(event.target.value))}
-        >
-          {decks.decks.map((deck) => (
-            <option key={deck.id} value={deck.id}>
-              {deckLabel(deck.name)}
-            </option>
-          ))}
-        </select>
-      </div>
       <div className="ls-field">
         <label className="ls-label" htmlFor="ls-add-front">
           {kind === 'cloze' ? 'Text' : 'Question'}
@@ -200,6 +252,43 @@ function AddForm({
           </ol>
         </div>
       )}
+      <div className="ls-field">
+        <span className="ls-label" id="ls-add-picture-label">
+          Picture (optional)
+        </span>
+        {picture === null ? (
+          <DropZone onFile={takePicture} />
+        ) : (
+          <>
+            <PictureEditor
+              picture={picture}
+              state={marks}
+              dispatch={dispatchMarks}
+              onRemove={removePicture}
+            />
+            <div className="ls-picture-options">
+              <div className="ls-field">
+                <label className="ls-label" htmlFor="ls-add-caption">
+                  Caption (optional)
+                </label>
+                <input
+                  id="ls-add-caption"
+                  className="ls-input"
+                  maxLength={300}
+                  value={caption}
+                  onChange={(event) => setCaption(event.target.value)}
+                />
+              </div>
+              <Segmented
+                legend="Show the picture"
+                options={SIDE_CHOICES}
+                value={settings.pictureSide}
+                onChange={settings.onPictureSideChange}
+              />
+            </div>
+          </>
+        )}
+      </div>
       <div className="ls-field">
         <label className="ls-label" htmlFor="ls-add-back">
           {kind === 'cloze' ? 'Extra (optional)' : 'Answer'}
@@ -259,5 +348,53 @@ function AddForm({
         </button>
       </div>
     </form>
+  )
+}
+
+/** Choose, drop or paste a picture. */
+function DropZone({ onFile }: { onFile: (file: File | null) => void }) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [over, setOver] = useState(false)
+
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    setOver(false)
+    onFile(firstImageFile(event.dataTransfer.files))
+  }
+
+  return (
+    <div
+      className={`ls-dropzone${over ? ' ls-over' : ''}`}
+      aria-labelledby="ls-add-picture-label"
+      onDragOver={(event) => {
+        // Without this the webview would open a dropped file in place of the page.
+        event.preventDefault()
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={onDrop}
+    >
+      <button
+        type="button"
+        className="ls-btn ls-btn-secondary"
+        onClick={() => inputRef.current?.click()}
+      >
+        <Icon name="addPhoto" />
+        Choose a picture
+      </button>
+      <span className="ls-hint">or drop or paste one here</span>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/gif,image/webp"
+        className="ls-visually-hidden"
+        tabIndex={-1}
+        aria-label="Picture file"
+        onChange={(event: ChangeEvent<HTMLInputElement>) => {
+          onFile(firstImageFile(event.target.files))
+          event.target.value = ''
+        }}
+      />
+    </div>
   )
 }

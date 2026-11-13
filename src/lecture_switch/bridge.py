@@ -5,7 +5,9 @@ The screen sends `lecture-switch:` followed by JSON:
 a web page, so every field is checked before it reaches the collection.
 
 Three kinds of message:
-- sync: a read, or a small settings write, answered at once on the main thread;
+- sync: a read, or a small settings write, answered at once on the main thread
+  (the ones in SLOW_TYPES scan a whole deck or collection, so Anki runs them in
+  the background and answers when done);
 - op: an undoable change to cards, run as a CollectionOp and answered when done;
 - action: opens one of Anki's own windows or starts studying, so it needs the
   GUI and is handled in `anki_entry`.
@@ -13,34 +15,120 @@ Three kinds of message:
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
 from typing import Any, Final, TypeGuard
 
 from anki.collection import Collection, OpChanges
 from anki.decks import DeckId
 
-from .adding import AddError, NewCard, add_card
+from . import health, switching
+from .adding import MAX_CAPTION_CHARS, MAX_PICTURE_BYTES, AddError, NewCard, Picture, add_card
 from .cards import (
+    KINDS,
+    MAX_CARD_IDS,
     MAX_RESULTS,
     STATES,
-    CardResults,
     CardSearchError,
+    GroupResults,
     card_states,
-    search_cards,
+    matching_groups,
+    search_groups,
     set_suspended,
+)
+from .curriculum import (
+    CurriculumError,
+    PackCards,
+    PackStore,
+    is_taught,
+    resolve,
+    switch_outside,
+    switch_sessions,
+)
+from .decks import DeckEntry, DeckError, build_deck_tree, switch_deck
+from .detail import MAX_DETAIL_NOTES, GroupDetail, group_detail
+from .fit import Choices, find_choices
+from .grouping import (
+    MAX_GROUPING_CHARS,
+    DeckCards,
+    FolderNode,
+    FolderPath,
+    Grouped,
+    GroupingError,
+    cards_in,
+    check_path,
+    folders_in,
+    group,
+    load_deck,
+    switch_folder,
 )
 from .home import HomeData, build_home
 from .pace import MAX_PER_DAY, MAX_RETENTION, MIN_RETENTION, Pace, PaceError, read_pace, save_pace
+from .pack import PackError
+from .tags import (
+    MAX_NOTES_PER_EDIT,
+    MAX_TAG_CHARS,
+    MAX_TAGS_PER_EDIT,
+    TagEntry,
+    TagError,
+    build_tag_tree,
+    clean_tag,
+    edit_tags,
+    switch_tag,
+    tags_of,
+)
 
 PREFIX: Final = "lecture-switch:"
 MAX_MESSAGE_CHARS = 100_000
+# A card with a picture carries it as base64: 4 characters per 3 bytes, plus the rest.
+MAX_PICTURE_MESSAGE_CHARS = MAX_PICTURE_BYTES * 4 // 3 + MAX_MESSAGE_CHARS
+MAX_BROWSER_NOTES = 500
 DEFAULT_RESULTS = 50
-SYNC_TYPES: Final = frozenset({"home", "decks", "searchCards", "readPace", "savePace"})
-OP_TYPES: Final = frozenset({"addCard", "setSuspended"})
+SYNC_TYPES: Final = frozenset(
+    {
+        "home",
+        "decks",
+        "deckTree",
+        "searchCards",
+        "readPace",
+        "savePace",
+        "groupDetail",
+        "tagTree",
+        "checkUp",
+        "curriculum",
+        "removePack",
+        "groupings",
+        "groupFolders",
+    }
+)
+# Reads that scan every note; Anki answers these from a background thread.
+SLOW_TYPES: Final = frozenset({"tagTree", "checkUp", "curriculum", "groupings", "groupFolders"})
+OP_TYPES: Final = frozenset(
+    {
+        "addCard",
+        "setSuspended",
+        "switchDeck",
+        "switchTag",
+        "editTags",
+        "cleanUp",
+        "restoreCards",
+        "switchSessions",
+        "switchOutside",
+        "switchFolder",
+        "actOnSearch",
+    }
+)
+SEARCH_ACTIONS: Final = ("suspend", "unsuspend", "addTag", "removeTag")
+SCOPE_KINDS: Final = ("sessions", "outside", "problems", "group")
+MAX_SCOPE_SESSIONS = 200
 ACTION_TYPES: Final = frozenset(
     {
+        "importPack",
         "study",
         "openBrowser",
         "openDeckOptions",
@@ -58,7 +146,38 @@ class BridgeError(ValueError):
 
 
 # Errors a student can cause and fix; anything else is a bug and is reported as one.
-EXPECTED_ERRORS: Final = (BridgeError, CardSearchError, AddError, PaceError)
+EXPECTED_ERRORS: Final = (
+    BridgeError,
+    CardSearchError,
+    AddError,
+    PaceError,
+    DeckError,
+    TagError,
+    health.HealthError,
+    CurriculumError,
+    PackError,
+    GroupingError,
+)
+
+_pack_store: PackStore | None = None
+
+
+def configure(pack_folder: Path) -> None:
+    """Say where installed curriculum packs live. Called once when the add-on loads."""
+    global _pack_store
+    _pack_store = PackStore(pack_folder)
+
+
+def pack_store() -> PackStore:
+    if _pack_store is None:
+        raise BridgeError("curriculum packs aren't set up in this session")
+    return _pack_store
+
+
+def install_pack(col: Collection, source: Path) -> dict[str, Any]:
+    """Validate and keep a pack file, and say what it matched in this collection."""
+    pack = pack_store().install(source)
+    return pack_message(resolve(col, pack))
 
 
 @dataclass(frozen=True)
@@ -73,8 +192,8 @@ def parse_request(message: str) -> Request:
     if not message.startswith(PREFIX):
         raise BridgeError("not a Lecture Switch message")
     body = message[len(PREFIX) :]
-    if len(body) > MAX_MESSAGE_CHARS:
-        raise BridgeError(f"message is over {MAX_MESSAGE_CHARS} characters")
+    if len(body) > MAX_PICTURE_MESSAGE_CHARS:
+        raise BridgeError(f"message is over {MAX_PICTURE_MESSAGE_CHARS} characters")
     try:
         raw = json.loads(body)
     except json.JSONDecodeError as error:
@@ -90,6 +209,9 @@ def parse_request(message: str) -> Request:
     args = raw.get("args", {})
     if not isinstance(args, dict):
         raise BridgeError('"args" must be an object')
+    # Only a new card may carry a picture; everything else stays small.
+    if kind != "addCard" and len(body) > MAX_MESSAGE_CHARS:
+        raise BridgeError(f"message is over {MAX_MESSAGE_CHARS} characters")
     return Request(id=request_id, type=kind, args=args)
 
 
@@ -155,6 +277,99 @@ def bool_arg(args: dict[str, Any], name: str, *, default: bool | None = None) ->
     return value
 
 
+def int_list_arg(args: dict[str, Any], name: str, *, maximum: int) -> list[int]:
+    value = args.get(name)
+    if (
+        not isinstance(value, list)
+        or not 1 <= len(value) <= maximum
+        or not all(_is_int(each) and each > 0 for each in value)
+    ):
+        raise BridgeError(f'"{name}" must be a list of 1 to {maximum} whole numbers')
+    return value
+
+
+def str_list_arg(
+    args: dict[str, Any], name: str, *, maximum: int, max_chars: int, minimum: int = 0
+) -> list[str]:
+    value = args.get(name, [])
+    if (
+        not isinstance(value, list)
+        or not minimum <= len(value) <= maximum
+        or not all(isinstance(each, str) and 0 < len(each) <= max_chars for each in value)
+    ):
+        raise BridgeError(
+            f'"{name}" must be a list of {minimum} to {maximum} texts, '
+            f"each up to {max_chars} characters"
+        )
+    return value
+
+
+def scope_arg(col: Collection, args: dict[str, Any], name: str = "scope") -> frozenset[int] | None:
+    """The cards a search is narrowed to: a pack's lessons, its outside list, broken
+    cards, or one folder of a grouping."""
+    raw = args.get(name)
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or raw.get("kind") not in SCOPE_KINDS:
+        raise BridgeError(f'"{name}.kind" must be one of {", ".join(SCOPE_KINDS)}')
+    if raw["kind"] == "problems":
+        reason = raw.get("reason")
+        if reason is not None and reason not in health.REASONS:
+            raise BridgeError(f'"{name}.reason" must be one of {", ".join(health.REASONS)}')
+        return frozenset(health.find_problems(col).cards(reason))
+    if raw["kind"] == "group":
+        data, grouped, _, path = folder_arg(col, raw)
+        return frozenset(cards_in(data, grouped, path))
+    resolved = resolve(col, pack_store().get(str_arg(raw, "pack", max_chars=40)))
+    if raw["kind"] == "outside":
+        return resolved.outside
+    session_ids = str_list_arg(
+        raw, "sessionIds", minimum=1, maximum=MAX_SCOPE_SESSIONS, max_chars=200
+    )
+    return frozenset().union(*(resolved.session(each).card_ids for each in session_ids))
+
+
+def packs_for(col: Collection, wanted: bool) -> list[PackCards]:
+    """The installed packs matched against the collection, when weeks are wanted."""
+    if not wanted or _pack_store is None:
+        return []
+    return [resolve(col, pack) for pack in _pack_store.load_all()]
+
+
+def folder_arg(col: Collection, args: dict[str, Any]) -> tuple[DeckCards, Grouped, str, FolderPath]:
+    """One folder of one grouping of one deck: {"deckId", "grouping", "path"}."""
+    data = load_deck(col, int_arg(args, "deckId", minimum=1))
+    grouping_id = str_arg(args, "grouping", max_chars=MAX_GROUPING_CHARS)
+    grouped = group(col, data, grouping_id, packs_for(col, grouping_id == "week"))
+    return data, grouped, grouping_id, check_path(args.get("path", []))
+
+
+def tag_filter_arg(args: dict[str, Any]) -> str | None:
+    if args.get("tag") is None:
+        return None
+    return clean_tag(str_arg(args, "tag", max_chars=MAX_TAG_CHARS))
+
+
+def picture_arg(args: dict[str, Any], name: str) -> Picture | None:
+    """A picture sent as {"data": base64, "mime", "side", "caption"}, or None."""
+    raw = args.get(name)
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise BridgeError(f'"{name}" must be an object or null')
+    encoded = str_arg(raw, "data", max_chars=MAX_PICTURE_MESSAGE_CHARS)
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError) as error:
+        raise BridgeError(f'"{name}.data" is not base64: {error}') from error
+    return Picture(
+        data=data,
+        mime=str_arg(raw, "mime", max_chars=40),
+        side=str_arg(raw, "side", max_chars=10, default="front"),
+        caption=str_arg(raw, "caption", max_chars=MAX_CAPTION_CHARS, default=""),
+    )
+
+
 def _is_int(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -176,18 +391,78 @@ def _decks(col: Collection, _args: dict[str, Any]) -> dict[str, Any]:
     return {"decks": decks, "currentDeckId": current if current in ids else fallback}
 
 
+def _deck_tree(col: Collection, _args: dict[str, Any]) -> dict[str, Any]:
+    return deck_tree_message(build_deck_tree(col))
+
+
 def _search(col: Collection, args: dict[str, Any]) -> dict[str, Any]:
     state = str_arg(args, "state", max_chars=20, default="all")
     if state not in STATES:
         raise BridgeError(f'"state" must be one of {", ".join(STATES)}')
-    results = search_cards(
+    kind = str_arg(args, "kind", max_chars=20, default="all")
+    if kind not in KINDS:
+        raise BridgeError(f'"kind" must be one of {", ".join(KINDS)}')
+    results = search_groups(
         col,
         text=str_arg(args, "text", max_chars=200, default=""),
         state=state,
+        kind=kind,
         deck_id=optional_int_arg(args, "deckId", minimum=1),
         limit=int_arg(args, "limit", minimum=1, maximum=MAX_RESULTS, default=DEFAULT_RESULTS),
+        tag=tag_filter_arg(args),
+        scope=scope_arg(col, args),
     )
-    return cards_message(results)
+    return groups_message(results)
+
+
+def _group_detail(col: Collection, args: dict[str, Any]) -> dict[str, Any]:
+    note_ids = int_list_arg(args, "noteIds", maximum=MAX_DETAIL_NOTES)
+    card_ids = (
+        frozenset(int_list_arg(args, "cardIds", maximum=MAX_CARD_IDS))
+        if args.get("cardIds") is not None
+        else None
+    )
+    return detail_message(group_detail(col, note_ids, card_ids))
+
+
+def _tag_tree(col: Collection, _args: dict[str, Any]) -> dict[str, Any]:
+    return tags_message(build_tag_tree(col))
+
+
+def _check_up(col: Collection, _args: dict[str, Any]) -> dict[str, Any]:
+    report = health.find_problems(col)
+    counts = health.count_by_reason(col, report)
+    return {
+        "reasons": [{"reason": each.reason, "cards": each.cards, "on": each.on} for each in counts],
+        "cards": sum(each.cards for each in counts),
+        # Missing pictures are left on while media is still downloading.
+        "on": sum(
+            each.on
+            for each in counts
+            if not (each.reason == "missing-picture" and report.media_incomplete)
+        ),
+        "mediaIncomplete": report.media_incomplete,
+    }
+
+
+def _curriculum(col: Collection, _args: dict[str, Any]) -> dict[str, Any]:
+    return {"packs": [pack_message(resolve(col, pack)) for pack in pack_store().load_all()]}
+
+
+def _remove_pack(_col: Collection, args: dict[str, Any]) -> dict[str, Any]:
+    pack_store().remove(str_arg(args, "key", max_chars=40))
+    return {}
+
+
+def _groupings(col: Collection, args: dict[str, Any]) -> dict[str, Any]:
+    deck_id = int_arg(args, "deckId", minimum=1)
+    packs = packs_for(col, bool_arg(args, "weeks", default=False))
+    return choices_message(find_choices(col, deck_id, packs))
+
+
+def _group_folders(col: Collection, args: dict[str, Any]) -> dict[str, Any]:
+    data, grouped, _, path = folder_arg(col, args)
+    return folders_message(folders_in(col, data, grouped, path))
 
 
 def _read_pace(col: Collection, args: dict[str, Any]) -> dict[str, Any]:
@@ -222,15 +497,14 @@ def _add_card(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[st
         back=str_arg(args, "back", max_chars=20_000, default=""),
         tags=tuple(tags_text.split()),
         allow_duplicate=bool_arg(args, "allowDuplicate", default=False),
+        picture=picture_arg(args, "picture"),
     )
     changes, note_id = add_card(col, card)
     return changes, {"noteId": note_id, "deckName": col.decks.name(DeckId(card.deck_id))}
 
 
 def _set_suspended(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
-    raw_ids = args.get("cardIds")
-    if not isinstance(raw_ids, list) or not all(_is_int(value) for value in raw_ids):
-        raise BridgeError('"cardIds" must be a list of whole numbers')
+    raw_ids = int_list_arg(args, "cardIds", maximum=MAX_CARD_IDS)
     suspended = bool_arg(args, "suspended")
     changes = set_suspended(col, raw_ids, suspended)
     # An unsuspended card goes back to new or review; the screen shows which.
@@ -238,16 +512,142 @@ def _set_suspended(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, di
     return changes, {"cardIds": raw_ids, "suspended": suspended, "states": states}
 
 
+def _switch_deck(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
+    deck_id = int_arg(args, "deckId", minimum=1)
+    on = bool_arg(args, "on")
+    changes, changed = switch_deck(
+        col, deck_id, on, with_subdecks=bool_arg(args, "withSubdecks", default=True)
+    )
+    return changes, {"deckId": deck_id, "on": on, "changed": changed}
+
+
+def _switch_tag(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
+    tag = str_arg(args, "tag", max_chars=MAX_TAG_CHARS)
+    on = bool_arg(args, "on")
+    changes, changed = switch_tag(col, tag, on)
+    return changes, {"tag": tag, "on": on, "changed": changed}
+
+
+def _edit_tags(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
+    note_ids = int_list_arg(args, "noteIds", maximum=MAX_NOTES_PER_EDIT)
+    changes = edit_tags(
+        col,
+        note_ids,
+        add=str_list_arg(args, "add", maximum=MAX_TAGS_PER_EDIT, max_chars=MAX_TAG_CHARS),
+        remove=str_list_arg(args, "remove", maximum=MAX_TAGS_PER_EDIT, max_chars=MAX_TAG_CHARS),
+    )
+    return changes, {"tags": list(tags_of(col, note_ids))}
+
+
+def _clean_up(col: Collection, _args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
+    changes, result = health.clean_up(col)
+    return changes, {"suspended": result.suspended, "byReason": result.by_reason}
+
+
+def _restore_cards(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
+    card_ids = int_list_arg(args, "cardIds", maximum=health.MAX_RESTORE)
+    changes, restored = health.restore(col, card_ids)
+    return changes, {"restored": restored}
+
+
+def _switch_sessions(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
+    pack = pack_store().get(str_arg(args, "pack", max_chars=40))
+    session_ids = str_list_arg(
+        args, "sessionIds", minimum=1, maximum=MAX_SCOPE_SESSIONS, max_chars=200
+    )
+    on = bool_arg(args, "on")
+    changes, changed = switch_sessions(col, pack, session_ids, on)
+    return changes, {"on": on, "changed": changed}
+
+
+def _switch_outside(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
+    pack = pack_store().get(str_arg(args, "pack", max_chars=40))
+    on = bool_arg(args, "on")
+    changes, changed = switch_outside(col, pack, on)
+    return changes, {"on": on, "changed": changed}
+
+
+def _switch_folder(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
+    data, grouped, grouping_id, path = folder_arg(col, args)
+    on = bool_arg(args, "on")
+    changes, changed = switch_folder(col, data, grouped, grouping_id, path, on)
+    return changes, {"on": on, "changed": changed}
+
+
+def _act_on_search(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
+    """Apply one action to everything a search finds, not only the rows shown."""
+    action = str_arg(args, "action", max_chars=20)
+    if action not in SEARCH_ACTIONS:
+        raise BridgeError(f'"action" must be one of {", ".join(SEARCH_ACTIONS)}')
+    state = str_arg(args, "state", max_chars=20, default="all")
+    kind = str_arg(args, "kind", max_chars=20, default="all")
+    groups, complete = matching_groups(
+        col,
+        text=str_arg(args, "text", max_chars=200, default=""),
+        state=state,
+        kind=kind,
+        deck_id=optional_int_arg(args, "deckId", minimum=1),
+        tag=tag_filter_arg(args),
+        scope=scope_arg(col, args),
+    )
+    if not groups:
+        raise BridgeError("no cards match, so there is nothing to change")
+    if not complete:
+        raise BridgeError("too many cards match to change at once; narrow the search first")
+    card_ids = [card for group in groups for card in group.card_ids]
+    note_ids = sorted({note for group in groups for note in group.note_ids})
+    if action in ("addTag", "removeTag"):
+        name = [str_arg(args, "tagName", max_chars=MAX_TAG_CHARS)]
+        changes = edit_tags(
+            col,
+            note_ids,
+            add=name if action == "addTag" else [],
+            remove=name if action == "removeTag" else [],
+        )
+        return changes, {"groups": len(groups), "cards": len(card_ids), "changed": len(note_ids)}
+    active, suspended = switching.split_by_state(col, card_ids)
+    position = col.add_custom_undo_entry(
+        f"Turn {'off' if action == 'suspend' else 'on'} {len(groups)} search results"
+    )
+    if action == "suspend":
+        switching.suspend(col, active)
+    else:
+        switching.unsuspend(col, suspended)
+    changed = len(active) if action == "suspend" else len(suspended)
+    changes = col.merge_undo_entries(position)
+    return changes, {"groups": len(groups), "cards": len(card_ids), "changed": changed}
+
+
 _SYNC_HANDLERS: Final[dict[str, Callable[[Collection, dict[str, Any]], dict[str, Any]]]] = {
     "home": _home,
     "decks": _decks,
+    "deckTree": _deck_tree,
     "searchCards": _search,
     "readPace": _read_pace,
     "savePace": _save_pace,
+    "groupDetail": _group_detail,
+    "tagTree": _tag_tree,
+    "checkUp": _check_up,
+    "curriculum": _curriculum,
+    "removePack": _remove_pack,
+    "groupings": _groupings,
+    "groupFolders": _group_folders,
 }
 _OP_HANDLERS: Final[
     dict[str, Callable[[Collection, dict[str, Any]], tuple[OpChanges, dict[str, Any]]]]
-] = {"addCard": _add_card, "setSuspended": _set_suspended}
+] = {
+    "addCard": _add_card,
+    "setSuspended": _set_suspended,
+    "switchDeck": _switch_deck,
+    "switchTag": _switch_tag,
+    "editTags": _edit_tags,
+    "cleanUp": _clean_up,
+    "restoreCards": _restore_cards,
+    "switchSessions": _switch_sessions,
+    "switchOutside": _switch_outside,
+    "switchFolder": _switch_folder,
+    "actOnSearch": _act_on_search,
+}
 
 
 # Wire formats: the one place each reply's shape is defined.
@@ -275,21 +675,155 @@ def home_message(data: HomeData) -> dict[str, Any]:
     }
 
 
-def cards_message(results: CardResults) -> dict[str, Any]:
+def deck_tree_message(decks: tuple[DeckEntry, ...]) -> dict[str, Any]:
     return {
-        "total": results.total,
+        "decks": [
+            {
+                "id": deck.id,
+                "name": deck.name,
+                "parentId": deck.parent_id,
+                "filtered": deck.filtered,
+                "new": deck.new,
+                "learning": deck.learning,
+                "review": deck.review,
+                "due": deck.due,
+                "ownCards": deck.own_cards,
+                "ownActive": deck.own_active,
+                "cards": deck.cards,
+                "active": deck.active,
+            }
+            for deck in decks
+        ]
+    }
+
+
+def groups_message(results: GroupResults) -> dict[str, Any]:
+    return {
+        "totalGroups": results.total_groups,
+        "totalCards": results.total_cards,
+        "complete": results.complete,
+        "groups": [
+            {
+                "key": group.key,
+                "noteIds": list(group.note_ids),
+                "cardIds": list(group.card_ids),
+                "deck": group.deck,
+                "kind": group.kind,
+                "question": group.question,
+                "answer": group.answer,
+                "image": group.image,
+                "copies": group.copies,
+                "occlusion": group.occlusion,
+                "states": group.states,
+                "due": group.due,
+            }
+            for group in results.groups
+        ],
+    }
+
+
+def detail_message(detail: GroupDetail) -> dict[str, Any]:
+    return {
+        "noteType": detail.note_type,
+        "shape": detail.shape,
+        "fields": [{"name": name, "text": text} for name, text in detail.fields],
         "cards": [
             {
-                "cardId": card.card_id,
+                "id": card.id,
                 "noteId": card.note_id,
-                "deck": card.deck,
-                "question": card.question,
-                "answer": card.answer,
-                "image": card.image,
+                "label": card.label,
                 "state": card.state,
+                "due": card.due,
             }
-            for card in results.cards
+            for card in detail.cards
         ],
+        "totalCards": detail.total_cards,
+        "tags": list(detail.tags),
+        "decks": list(detail.decks),
+    }
+
+
+def tags_message(tags: tuple[TagEntry, ...]) -> dict[str, Any]:
+    return {
+        "tags": [
+            {"name": tag.name, "notes": tag.notes, "cards": tag.cards, "active": tag.active}
+            for tag in tags
+        ]
+    }
+
+
+def choices_message(found: Choices) -> dict[str, Any]:
+    return {
+        "deckId": found.deck_id,
+        "cards": found.cards,
+        "auto": found.auto,
+        "choices": [
+            {
+                "id": choice.id,
+                "kind": choice.kind,
+                "name": choice.name,
+                "folders": choice.fit.folders,
+                "covered": choice.fit.covered,
+                "total": choice.fit.total,
+                "score": round(choice.fit.score, 2),
+                "fits": choice.fits,
+                "same": [{"kind": kind, "name": name} for kind, name in choice.same],
+            }
+            for choice in found.choices
+        ],
+    }
+
+
+def folders_message(nodes: tuple[FolderNode, ...]) -> dict[str, Any]:
+    return {
+        "folders": [
+            {
+                "path": list(node.path),
+                "cards": node.cards,
+                "active": node.active,
+                "folders": node.folders,
+            }
+            for node in nodes
+        ]
+    }
+
+
+def pack_message(resolved: PackCards, today: date | None = None) -> dict[str, Any]:
+    pack = resolved.pack
+    day = today or date.today()
+    return {
+        "key": pack.module.key,
+        "name": pack.module.name,
+        "start": pack.module.starts.isoformat(),
+        "end": pack.module.ends.isoformat(),
+        "weeks": [
+            {"week": week.number, "title": week.title, "start": week.starts.isoformat()}
+            for week in sorted(pack.weeks, key=lambda week: week.number)
+        ],
+        "sessions": [
+            {
+                "id": each.session.id,
+                "week": each.session.week,
+                "order": each.session.order,
+                "title": each.session.title,
+                "kind": each.session.kind,
+                "available": each.session.available.isoformat(),
+                "taught": is_taught(each.session, day),
+                "cards": each.counts.cards,
+                "active": each.counts.active,
+                "due": each.counts.due,
+            }
+            for each in sorted(
+                resolved.sessions, key=lambda each: (each.session.week, each.session.order)
+            )
+        ],
+        "outside": {
+            "cards": resolved.outside_counts.cards,
+            "active": resolved.outside_counts.active,
+            "due": resolved.outside_counts.due,
+        },
+        "listedNotes": resolved.listed_notes,
+        "foundNotes": resolved.found_notes,
     }
 
 

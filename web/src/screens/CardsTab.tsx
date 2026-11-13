@@ -1,11 +1,38 @@
 import { useState, type FormEvent } from 'react'
-import type { Api } from '../api'
-import { deckLabel } from '../format'
-import { LoadError, Message, Segmented, SkeletonRows, type Choice } from '../controls'
+import type { Api, CardFilter } from '../api'
+import { DeckSwitch, LoadError, Message, Segmented, SkeletonRows, type Choice } from '../controls'
+import {
+  CLEANUP_TITLE,
+  crumbsFor,
+  filterFor,
+  foldersAt,
+  type Crumb,
+  type Folder,
+  type FolderSection,
+  type Sources,
+  type SwitchTarget,
+} from '../folders'
+import { activeChoice, isPlain } from '../filing'
+import { FolderBy } from '../FolderBy'
+import { breakable, formatCount } from '../format'
 import { Icon } from '../Icon'
-import type { Prefs } from '../storage'
-import type { CardResults, CardStateFilter, CardSummary, DecksData } from '../types'
+import { deckPath } from '../labels'
+import { isTop, TOP_PLACES, type BrowseBy, type Place, type Prefs } from '../storage'
+import { buildTree, pathTo } from '../tree'
+import type {
+  CardGroup,
+  CardStateFilter,
+  CheckUp,
+  GroupFolder,
+  GroupingsData,
+  GroupKindFilter,
+  GroupResults,
+  SearchAction,
+} from '../types'
 import { errorMessage, useLoad } from '../useLoad'
+import { GroupRow, groupKindLabel, groupStatus, groupTitle } from './GroupRow'
+
+export { groupKindLabel, groupStatus, groupTitle }
 
 const PAGE = 50
 const MAX_SHOWN = 200
@@ -14,35 +41,170 @@ const STATE_CHOICES: readonly Choice<CardStateFilter>[] = [
   { value: 'all', label: 'All' },
   { value: 'due', label: 'Due' },
   { value: 'new', label: 'New' },
-  { value: 'suspended', label: 'Suspended' },
+  { value: 'suspended', label: 'Off' },
 ]
 
-const STATE_LABELS: Record<CardSummary['state'], string> = {
-  new: 'New',
-  learning: 'Learning',
-  review: 'Review',
-  suspended: 'Suspended',
-  buried: 'Buried',
+const KIND_CHOICES: readonly Choice<GroupKindFilter>[] = [
+  { value: 'all', label: 'All' },
+  { value: 'basic', label: 'Question and answer' },
+  { value: 'cloze', label: 'Fill in the blank' },
+  { value: 'picture', label: 'Picture' },
+]
+
+const BROWSE_CHOICES: Record<BrowseBy, Choice<BrowseBy>> = {
+  week: { value: 'week', label: 'Week' },
+  deck: { value: 'deck', label: 'Deck' },
+  tag: { value: 'tag', label: 'Tag' },
 }
 
 type Query = Prefs['search']
 
-/** The Cards tab's one job: find a card and act on it. */
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many)
+const counted = (value: number, one: string, many: string) =>
+  `${formatCount(value)} ${plural(value, one, many)}`
+
+/** Consecutive groups from the same deck, in the order Python sorted them. */
+export function sectionsOf(groups: readonly CardGroup[]): { deck: string; groups: CardGroup[] }[] {
+  const sections: { deck: string; groups: CardGroup[] }[] = []
+  for (const group of groups) {
+    const last = sections.at(-1)
+    if (last !== undefined && last.deck === group.deck) last.groups.push(group)
+    else sections.push({ deck: group.deck, groups: [group] })
+  }
+  return sections
+}
+
+/** The Cards tab's one job: open a folder or search, and act on what's there, each thing once. */
 export function CardsTab({
   api,
   query,
+  place,
+  usu,
+  folderBy,
   onQueryChange,
+  onPlaceChange,
+  onFolderByChange,
 }: {
   api: Api
   query: Query
+  place: Place
+  /** The student is at USU: offer weeks and labs from curriculum packs. */
+  usu: boolean
+  /** The way of filing the student chose for a deck, by deck id. */
+  folderBy: Prefs['folderBy']
   onQueryChange: (query: Query) => void
+  onPlaceChange: (place: Place) => void
+  /** Remember a deck's way of filing; null goes back to the one that fits best. */
+  onFolderByChange: (deckId: number, grouping: string | null) => void
 }) {
   const [draft, setDraft] = useState(query.text)
   const [limit, setLimit] = useState(PAGE)
-  const decks = useLoad(() => api.decks(), 'decks')
-  const searchKey = JSON.stringify([query, limit])
-  const results = useLoad(() => api.searchCards({ ...query, limit }), searchKey)
+  // Bumped after any change to cards or tags, so counts and results are read again.
+  const [version, setVersion] = useState(0)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ tone: 'error' | 'success'; text: string } | null>(null)
 
+  const decks = useLoad(() => api.deckTree(), `decks:${version}`)
+  const wantsTags = place.by === 'tag'
+  const tags = useLoad(
+    () => (wantsTags ? api.tagTree() : Promise.resolve(null)),
+    `tags:${wantsTags}:${version}`,
+  )
+  const packs = useLoad(
+    () => (usu ? api.curriculum() : Promise.resolve({ packs: [] })),
+    `packs:${usu}:${version}`,
+  )
+  const checkUp = useLoad(() => api.checkUp(), `checkUp:${version}`)
+
+  const tree = decks.state.status === 'ready' ? buildTree(decks.state.data.decks) : null
+  const packList = packs.state.status === 'ready' ? packs.state.data.packs : null
+  const hasPacks = (packList?.length ?? 0) > 0
+  // A saved week view with no pack left falls back to decks.
+  const asked: Place =
+    place.by === 'week' && packList !== null && !hasPacks ? TOP_PLACES.deck : place
+
+  // Inside a deck, its folders follow how that deck is organized. The choice
+  // belongs to the top-level deck, so the view doesn't change on the way down.
+  const topDeckId =
+    asked.by === 'group'
+      ? asked.deckId
+      : asked.by === 'deck' && asked.deckId !== null && tree !== null
+        ? (pathTo(tree, asked.deckId)[0]?.id ?? null)
+        : null
+  const filing = useLoad<GroupingsData | null>(
+    () => (topDeckId === null ? Promise.resolve(null) : api.groupings(topDeckId, usu)),
+    `filing:${topDeckId}:${usu}:${version}`,
+  )
+  // An answer for another deck can still be on screen while this deck's loads.
+  const choices =
+    filing.state.status === 'ready' && filing.state.data?.deckId === topDeckId
+      ? filing.state.data
+      : null
+  const active =
+    choices === null || topDeckId === null
+      ? null
+      : activeChoice(choices, folderBy[String(topDeckId)])
+  // A saved folder of a grouping the deck no longer offers opens the deck instead.
+  const settled: Place =
+    asked.by === 'group' &&
+    choices !== null &&
+    !choices.choices.some((choice) => choice.id === asked.grouping)
+      ? { by: 'deck', deckId: asked.deckId }
+      : asked
+  const atDeckTop = settled.by === 'deck' && settled.deckId !== null && settled.deckId === topDeckId
+  const here: Place =
+    atDeckTop && topDeckId !== null && active !== null && !isPlain(active)
+      ? { by: 'group', deckId: topDeckId, grouping: active, path: [] }
+      : settled
+  // Until the deck's way of filing is known, its folders can't be shown.
+  // (A load keeps its last answer while the next one runs, so "not failed" is the test.)
+  const choosing = atDeckTop && choices === null && filing.state.status !== 'error'
+
+  const groupKey =
+    here.by === 'group' ? JSON.stringify([here.deckId, here.grouping, here.path]) : ''
+  const groupFolders = useLoad<{ key: string; folders: GroupFolder[] } | null>(
+    () =>
+      here.by === 'group'
+        ? api
+            .groupFolders(here.deckId, here.grouping, here.path)
+            .then((data) => ({ key: groupKey, folders: data.folders }))
+        : Promise.resolve(null),
+    `group:${groupKey}:${version}`,
+  )
+  const groupData =
+    groupFolders.state.status === 'ready' && groupFolders.state.data?.key === groupKey
+      ? groupFolders.state.data
+      : null
+
+  const sources: Sources = {
+    decks: tree,
+    tags: tags.state.status === 'ready' ? (tags.state.data?.tags ?? null) : null,
+    packs: packList,
+    checkUp: checkUp.state.status === 'ready' ? checkUp.state.data : null,
+    group:
+      here.by === 'group' && groupData !== null
+        ? { place: here, folders: groupData.folders }
+        : null,
+  }
+  const searching = query.text !== '' || query.state !== 'all' || query.kind !== 'all'
+  const showResults = searching || !isTop(here)
+  const filter = filterFor(here, sources)
+  const cardFilter: CardFilter | null = filter === null ? null : { ...query, ...filter }
+  const searchKey = JSON.stringify([showResults, cardFilter, limit, version])
+  const results = useLoad<GroupResults | null>(
+    () =>
+      showResults && cardFilter !== null
+        ? api.searchCards({ ...cardFilter, limit })
+        : Promise.resolve(null),
+    searchKey,
+  )
+
+  const refresh = () => setVersion((current) => current + 1)
+  const go = (next: Place) => {
+    setLimit(PAGE)
+    setNotice(null)
+    onPlaceChange(next)
+  }
   const change = (next: Query) => {
     setLimit(PAGE)
     onQueryChange(next)
@@ -51,6 +213,48 @@ export function CardsTab({
     event.preventDefault()
     change({ ...query, text: draft.trim() })
   }
+  /** Run a change, say what happened, and read the counts again. */
+  const run = (key: string, work: () => Promise<string>) => {
+    setBusyKey(key)
+    setNotice(null)
+    work()
+      .then((text) => {
+        setNotice({ tone: 'success', text })
+        refresh()
+      })
+      .catch((failure: unknown) => setNotice({ tone: 'error', text: errorMessage(failure) }))
+      .finally(() => setBusyKey(null))
+  }
+  const toggleFolder = (folder: Folder, on: boolean) => {
+    const target = folder.target
+    if (target === null) return
+    run(folder.key, async () => {
+      const { changed } = await switchTarget(api, target, on)
+      return `${folder.title} is ${on ? 'on' : 'off'}: ${counted(changed, 'card', 'cards')} turned ${on ? 'on' : 'off'}.`
+    })
+  }
+
+  const chooseFiling = (grouping: string) => {
+    if (topDeckId === null || choices === null) return
+    // Choosing the best fit clears the choice, so the deck follows it from then on.
+    onFolderByChange(topDeckId, grouping === choices.auto ? null : grouping)
+    go({ by: 'deck', deckId: topDeckId })
+  }
+
+  const sections = choosing ? [] : withCleanup(foldersAt(here, sources), here, sources.checkUp)
+  const browseChoices = (['week', 'deck', 'tag'] as const)
+    .filter((by) => by !== 'week' || (usu && hasPacks))
+    .map((by) => BROWSE_CHOICES[by])
+  const crumbs = crumbsFor(here, sources)
+  const foldersLoading =
+    choosing ||
+    (here.by === 'deck' && decks.state.status === 'loading') ||
+    (here.by === 'tag' && tags.state.status === 'loading') ||
+    (here.by === 'week' && packs.state.status === 'loading') ||
+    (here.by === 'cleanup' && checkUp.state.status === 'loading') ||
+    (here.by === 'group' && groupData === null && groupFolders.state.status !== 'error')
+  // Inside a deck the picker is that deck's; anywhere else it's the whole collection's.
+  const browseBy = here.by === 'group' ? 'deck' : here.by
 
   return (
     <>
@@ -75,73 +279,365 @@ export function CardsTab({
           </button>
         </div>
       </form>
-      <div className="ls-filters">
+      {browseBy !== 'cleanup' && topDeckId === null && (
         <Segmented
-          legend="Show"
-          options={STATE_CHOICES}
-          value={query.state}
-          onChange={(state) => change({ ...query, state })}
+          legend="Folders by"
+          options={browseChoices}
+          value={browseBy}
+          onChange={(by) => go(TOP_PLACES[by])}
         />
-        <DeckFilter
-          decks={decks.state.status === 'ready' ? decks.state.data : null}
-          value={query.deckId}
-          onChange={(deckId) => change({ ...query, deckId })}
-        />
-      </div>
-      {results.state.status === 'loading' && <SkeletonRows rows={5} label="Searching" />}
-      {results.state.status === 'error' && (
-        <LoadError message={results.state.message} onRetry={results.reload} />
       )}
-      {results.state.status === 'ready' && (
-        <Results
-          api={api}
-          results={results.state.data}
-          limit={limit}
-          onShowMore={() => setLimit(Math.min(limit + PAGE, MAX_SHOWN))}
-          onCardChange={(card) => {
-            if (results.state.status !== 'ready') return
-            const data = results.state.data
-            results.set({
-              ...data,
-              cards: data.cards.map((each) => (each.cardId === card.cardId ? card : each)),
-            })
-          }}
+      {topDeckId !== null && choices !== null && choices.choices.length > 1 && (
+        <FolderBy
+          id="ls-folder-by"
+          label="Folders by"
+          data={choices}
+          value={
+            here.by === 'group'
+              ? here.grouping
+              : active !== null && isPlain(active)
+                ? active
+                : 'subdeck'
+          }
+          onChange={chooseFiling}
         />
+      )}
+      <Crumbs crumbs={crumbs} backToCards={here.by === 'cleanup'} onOpen={go} />
+      {notice !== null && <Message tone={notice.tone}>{notice.text}</Message>}
+      {sources.checkUp !== null && (
+        <CleanUp
+          checkUp={sources.checkUp}
+          inFolder={here.by === 'cleanup'}
+          busy={busyKey === 'cleanup'}
+          onClean={() =>
+            run('cleanup', async () => {
+              const { suspended } = await api.cleanUp()
+              return `${counted(suspended, 'card', 'cards')} turned off. Edit › Undo in Anki puts them back.`
+            })
+          }
+          onSee={() => go({ by: 'cleanup', reason: null })}
+        />
+      )}
+      {foldersLoading && <SkeletonRows rows={4} label="Loading folders" />}
+      {decks.state.status === 'error' && here.by === 'deck' && (
+        <LoadError message={decks.state.message} onRetry={decks.reload} />
+      )}
+      {tags.state.status === 'error' && here.by === 'tag' && (
+        <LoadError message={tags.state.message} onRetry={tags.reload} />
+      )}
+      {packs.state.status === 'error' && here.by === 'week' && (
+        <LoadError message={packs.state.message} onRetry={packs.reload} />
+      )}
+      {filing.state.status === 'error' && topDeckId !== null && (
+        <LoadError message={filing.state.message} onRetry={filing.reload} />
+      )}
+      {groupFolders.state.status === 'error' && here.by === 'group' && (
+        <LoadError message={groupFolders.state.message} onRetry={groupFolders.reload} />
+      )}
+      {sections.map((section, index) => (
+        <FolderList
+          key={section.heading ?? `section-${index}`}
+          section={section}
+          busyKey={busyKey}
+          onOpen={go}
+          onToggle={toggleFolder}
+        />
+      ))}
+      {!foldersLoading && !showResults && sections.length === 0 && (
+        <p className="ls-empty" role="status">
+          {here.by === 'tag'
+            ? 'No tags yet. Open a card and use Add tag, or tag a whole search at once.'
+            : 'No decks yet. Use Import on the Decks tab to add one.'}
+        </p>
+      )}
+      {showResults && (
+        <>
+          <div className="ls-filters">
+            <Segmented
+              legend="Show"
+              options={STATE_CHOICES}
+              value={query.state}
+              onChange={(state) => change({ ...query, state })}
+            />
+            <Segmented
+              legend="Type"
+              options={KIND_CHOICES}
+              value={query.kind}
+              onChange={(kind) => change({ ...query, kind })}
+            />
+          </div>
+          {(results.state.status === 'loading' ||
+            (results.state.status === 'ready' && results.state.data === null)) && (
+            <SkeletonRows rows={5} label="Searching" />
+          )}
+          {results.state.status === 'error' && (
+            <LoadError message={results.state.message} onRetry={results.reload} />
+          )}
+          {results.state.status === 'ready' && results.state.data !== null && (
+            <Results
+              api={api}
+              results={results.state.data}
+              limit={limit}
+              restores={here.by === 'cleanup'}
+              busy={busyKey === 'bulk'}
+              onShowMore={() => setLimit(Math.min(limit + PAGE, MAX_SHOWN))}
+              onGroupChange={(group) => {
+                if (results.state.status !== 'ready' || results.state.data === null) return
+                const data = results.state.data
+                results.set({
+                  ...data,
+                  groups: data.groups.map((each) => (each.key === group.key ? group : each)),
+                })
+              }}
+              onTagsChange={() => {
+                if (wantsTags) tags.reload()
+              }}
+              onBulk={(action, tagName) => {
+                if (cardFilter === null) return
+                run('bulk', async () => {
+                  const done = await api.actOnSearch(cardFilter, action, tagName)
+                  return bulkMessage(action, done.changed, tagName)
+                })
+              }}
+            />
+          )}
+        </>
       )}
     </>
   )
 }
 
-function DeckFilter({
-  decks,
-  value,
-  onChange,
+function bulkMessage(action: SearchAction, changed: number, tagName: string | undefined): string {
+  if (action === 'suspend') return `${counted(changed, 'card', 'cards')} turned off.`
+  if (action === 'unsuspend') return `${counted(changed, 'card', 'cards')} turned on.`
+  const notes = counted(changed, 'note', 'notes')
+  return action === 'addTag'
+    ? `Tagged ${notes} "${tagName ?? ''}".`
+    : `Removed "${tagName ?? ''}" from ${notes}.`
+}
+
+async function switchTarget(api: Api, target: SwitchTarget, on: boolean) {
+  if (target.type === 'deck') return api.switchDeck(target.deckId, on, true)
+  if (target.type === 'tag') return api.switchTag(target.tag, on)
+  if (target.type === 'outside') return api.switchOutside(target.pack, on)
+  if (target.type === 'folder') {
+    return api.switchFolder(target.deckId, target.grouping, target.path, on)
+  }
+  return api.switchSessions(target.pack, target.sessionIds, on)
+}
+
+/** At the top of any view, the clean-up's folder comes last, once it has something in it. */
+function withCleanup(
+  sections: FolderSection[],
+  place: Place,
+  checkUp: CheckUp | null,
+): FolderSection[] {
+  if (!isTop(place) || checkUp === null || checkUp.cards === 0) return sections
+  const folder: Folder = {
+    key: 'cleanup',
+    place: { by: 'cleanup', reason: null },
+    order: null,
+    title: CLEANUP_TITLE,
+    sub: null,
+    note: null,
+    cards: checkUp.cards,
+    active: checkUp.on,
+    due: null,
+    inside: null,
+    target: null,
+    state: null,
+    detail: '',
+  }
+  return [...sections, { heading: 'Set aside', folders: [folder] }]
+}
+
+function Crumbs({
+  crumbs,
+  backToCards,
+  onOpen,
 }: {
-  decks: DecksData | null
-  value: number | null
-  onChange: (deckId: number | null) => void
+  crumbs: Crumb[]
+  backToCards: boolean
+  onOpen: (place: Place) => void
+}) {
+  const trail = backToCards ? [{ label: 'All decks', place: TOP_PLACES.deck }, ...crumbs] : crumbs
+  if (trail.length < 2) return null
+  return (
+    <nav className="ls-breadcrumbs" aria-label="Folders">
+      <ol>
+        {trail.map((crumb, index) => {
+          const last = index === trail.length - 1
+          return (
+            <li key={`${crumb.label}:${index}`} aria-current={last ? 'page' : undefined}>
+              {index > 0 && <Icon name="chevron" />}
+              {last ? (
+                <span className="ls-crumb-current">{crumb.label}</span>
+              ) : (
+                <button type="button" className="ls-crumb" onClick={() => onOpen(crumb.place)}>
+                  {index === 0 && <Icon name="back" />}
+                  {crumb.label}
+                </button>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+    </nav>
+  )
+}
+
+/** Broken cards and extra copies that are still on, with the one button that fixes it. */
+function CleanUp({
+  checkUp,
+  inFolder,
+  busy,
+  onClean,
+  onSee,
+}: {
+  checkUp: CheckUp
+  inFolder: boolean
+  busy: boolean
+  onClean: () => void
+  onSee: () => void
+}) {
+  if (checkUp.on === 0 && !(inFolder && checkUp.mediaIncomplete)) return null
+  return (
+    <section className="ls-card ls-cleanup" aria-label="Clean-up">
+      {checkUp.on > 0 && (
+        <>
+          <p>
+            <span className="ls-num">{formatCount(checkUp.on)}</span>{' '}
+            {plural(
+              checkUp.on,
+              'card that is broken or an extra copy is',
+              'cards that are broken or extra copies are',
+            )}{' '}
+            still on.
+          </p>
+          <div className="ls-actions">
+            <button
+              type="button"
+              className="ls-btn ls-btn-primary"
+              disabled={busy}
+              onClick={onClean}
+            >
+              <Icon name="pause" />
+              Turn them off
+            </button>
+            {!inFolder && (
+              <button type="button" className="ls-btn ls-btn-ghost" onClick={onSee}>
+                See them
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {checkUp.mediaIncomplete && (
+        <p className="ls-hint">
+          Most pictures aren&apos;t on this computer yet, so cards with a missing picture are left
+          on. Sync in Anki, then come back.
+        </p>
+      )}
+    </section>
+  )
+}
+
+function FolderList({
+  section,
+  busyKey,
+  onOpen,
+  onToggle,
+}: {
+  section: FolderSection
+  busyKey: string | null
+  onOpen: (place: Place) => void
+  onToggle: (folder: Folder, on: boolean) => void
 }) {
   return (
-    <div className="ls-field ls-field-inline">
-      <label className="ls-label" htmlFor="ls-card-deck">
-        Deck
-      </label>
-      <select
-        id="ls-card-deck"
-        className="ls-input"
-        value={value ?? ''}
-        onChange={(event) =>
-          onChange(event.target.value === '' ? null : Number(event.target.value))
-        }
-      >
-        <option value="">All decks</option>
-        {decks?.decks.map((deck) => (
-          <option key={deck.id} value={deck.id}>
-            {deckLabel(deck.name)}
-          </option>
+    <section className="ls-folder-section">
+      {section.heading !== null && <h2 className="ls-h3">{section.heading}</h2>}
+      <ul className="ls-list ls-deck-list" aria-label={section.heading ?? 'Folders'}>
+        {section.folders.map((folder) => (
+          <FolderRow
+            key={folder.key}
+            folder={folder}
+            busy={busyKey === folder.key}
+            onOpen={onOpen}
+            onToggle={onToggle}
+          />
         ))}
-      </select>
-    </div>
+      </ul>
+    </section>
+  )
+}
+
+function folderMeta(folder: Folder): string {
+  const parts: string[] = []
+  if (folder.inside !== null) {
+    parts.push(counted(folder.inside.count, folder.inside.one, folder.inside.many))
+  }
+  parts.push(counted(folder.cards, 'card', 'cards'))
+  if (folder.target === null && folder.cards > 0 && folder.active < folder.cards) {
+    // Without a switch to say it, the row says how much is on. Set-aside cards should all be off.
+    const some = folder.place.by === 'cleanup' ? 'still on' : 'on'
+    parts.push(folder.active === 0 ? 'all off' : `${formatCount(folder.active)} ${some}`)
+  }
+  if (folder.note !== null) parts.push(folder.note)
+  return parts.join(' · ')
+}
+
+function FolderRow({
+  folder,
+  busy,
+  onOpen,
+  onToggle,
+}: {
+  folder: Folder
+  busy: boolean
+  onOpen: (place: Place) => void
+  onToggle: (folder: Folder, on: boolean) => void
+}) {
+  const off = folder.cards > 0 && folder.active === 0
+  return (
+    <li className={`ls-row ls-deck-row${off ? ' ls-off' : ''}`}>
+      {folder.target !== null && folder.state !== null && (
+        <span className="ls-row-switch">
+          <DeckSwitch
+            name={folder.title}
+            state={folder.state}
+            detail={folder.detail}
+            busy={busy}
+            onChange={(on) => onToggle(folder, on)}
+          />
+        </span>
+      )}
+      <button
+        type="button"
+        className="ls-row-open"
+        aria-label={`Open ${folder.title}`}
+        onClick={() => onOpen(folder.place)}
+      >
+        <Icon name={folder.inside !== null ? 'folder' : 'list'} />
+        <span className="ls-row-text">
+          <span className="ls-item-names">
+            <span className="ls-item-title">
+              {folder.order !== null && (
+                <span className="ls-num ls-order">{String(folder.order).padStart(2, '0')}</span>
+              )}
+              <span className="ls-item-name">{breakable(folder.title)}</span>
+            </span>
+            {folder.sub !== null && <span className="ls-item-sub">{breakable(folder.sub)}</span>}
+          </span>
+          <span className="ls-row-meta">{folderMeta(folder)}</span>
+        </span>
+        {folder.due !== null && folder.due > 0 && (
+          <span className="ls-due-count">
+            <span className="ls-num">{formatCount(folder.due)}</span> due
+          </span>
+        )}
+        <Icon name="chevron" />
+      </button>
+    </li>
   )
 }
 
@@ -149,55 +645,80 @@ function Results({
   api,
   results,
   limit,
+  restores,
+  busy,
   onShowMore,
-  onCardChange,
+  onGroupChange,
+  onTagsChange,
+  onBulk,
 }: {
   api: Api
-  results: CardResults
+  results: GroupResults
   limit: number
+  restores: boolean
+  busy: boolean
   onShowMore: () => void
-  onCardChange: (card: CardSummary) => void
+  onGroupChange: (group: CardGroup) => void
+  onTagsChange: () => void
+  onBulk: (action: SearchAction, tagName?: string) => void
 }) {
-  const [openId, setOpenId] = useState<number | null>(null)
-  const shown = results.cards.length
+  const [openKey, setOpenKey] = useState<string | null>(null)
+  const shown = results.groups.length
 
-  if (results.total === 0) {
+  if (results.totalGroups === 0) {
     return (
       <p className="ls-empty" role="status">
-        No cards match. Clear the search or choose All decks.
+        No cards here match. Clear the search, or choose All for each filter.
       </p>
     )
   }
   return (
     <section aria-label="Results">
       <p className="ls-result-count" role="status">
-        {shown === results.total ? (
+        {shown === results.totalGroups ? (
           <>
-            <span className="ls-num">{results.total}</span> {results.total === 1 ? 'card' : 'cards'}
+            <span className="ls-num">{formatCount(results.totalGroups)}</span>{' '}
+            {plural(results.totalGroups, 'result', 'results')}
           </>
         ) : (
           <>
             Showing <span className="ls-num">{shown}</span> of{' '}
-            <span className="ls-num">{results.total}</span> cards
+            <span className="ls-num">{formatCount(results.totalGroups)}</span> results
           </>
-        )}
+        )}{' '}
+        · <span className="ls-num">{formatCount(results.totalCards)}</span>{' '}
+        {plural(results.totalCards, 'card', 'cards')}
       </p>
-      <ul className="ls-list">
-        {results.cards.map((card) => (
-          <CardRow
-            key={card.cardId}
-            api={api}
-            card={card}
-            open={openId === card.cardId}
-            onToggle={() => setOpenId(openId === card.cardId ? null : card.cardId)}
-            onChange={onCardChange}
-          />
-        ))}
-      </ul>
-      {shown < results.total &&
+      {results.complete ? (
+        <BulkActions total={results.totalGroups} busy={busy} onBulk={onBulk} />
+      ) : (
+        <p className="ls-hint">
+          Only the first 5,000 matching notes were searched. Add words to narrow it down.
+        </p>
+      )}
+      {sectionsOf(results.groups).map((section, index) => (
+        <section key={`${section.deck}:${index}`} className="ls-result-section">
+          <SectionHeading deck={section.deck} />
+          <ul className="ls-list">
+            {section.groups.map((group) => (
+              <GroupRow
+                key={group.key}
+                api={api}
+                group={group}
+                open={openKey === group.key}
+                restores={restores}
+                onToggle={() => setOpenKey(openKey === group.key ? null : group.key)}
+                onChange={onGroupChange}
+                onTagsChange={onTagsChange}
+              />
+            ))}
+          </ul>
+        </section>
+      ))}
+      {shown < results.totalGroups &&
         (limit < MAX_SHOWN ? (
           <button type="button" className="ls-btn ls-btn-secondary" onClick={onShowMore}>
-            Show {Math.min(PAGE, results.total - shown)} more
+            Show {Math.min(PAGE, results.totalGroups - shown)} more
           </button>
         ) : (
           <p className="ls-hint">
@@ -208,83 +729,84 @@ function Results({
   )
 }
 
-function CardRow({
-  api,
-  card,
-  open,
-  onToggle,
-  onChange,
+/** One action on every result, including the ones not shown yet. Closed until wanted. */
+function BulkActions({
+  total,
+  busy,
+  onBulk,
 }: {
-  api: Api
-  card: CardSummary
-  open: boolean
-  onToggle: () => void
-  onChange: (card: CardSummary) => void
+  total: number
+  busy: boolean
+  onBulk: (action: SearchAction, tagName?: string) => void
 }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const suspended = card.state === 'suspended'
-  const detailId = `ls-card-${card.cardId}`
-
-  const toggleSuspended = () => {
-    setBusy(true)
-    setError(null)
-    api
-      .setSuspended([card.cardId], !suspended)
-      .then((reply) => {
-        const states = (reply as { states?: Record<string, CardSummary['state']> }).states
-        onChange({ ...card, state: states?.[String(card.cardId)] ?? card.state })
-      })
-      .catch((failure: unknown) => setError(errorMessage(failure)))
-      .finally(() => setBusy(false))
-  }
-
+  const [tag, setTag] = useState('')
+  const name = tag.trim()
   return (
-    <li className="ls-row ls-card-row">
-      <button
-        type="button"
-        className="ls-card-summary"
-        aria-expanded={open}
-        aria-controls={detailId}
-        onClick={onToggle}
-      >
-        {card.image !== null && (
-          <img className="ls-thumb" src={encodeURIComponent(card.image)} alt="" loading="lazy" />
-        )}
-        <span className="ls-card-text">
-          <span className="ls-card-question">{card.question || 'Picture only'}</span>
-          <span className="ls-row-meta">{deckLabel(card.deck)}</span>
-        </span>
-        <span className={`ls-chip ls-chip-${card.state}`}>{STATE_LABELS[card.state]}</span>
-      </button>
-      <div id={detailId} className="ls-card-detail" hidden={!open}>
-        <p className="ls-overline">Answer</p>
-        <p className="ls-card-answer">{card.answer || 'No answer text'}</p>
-        <div className="ls-actions">
-          <button
-            type="button"
-            className="ls-btn ls-btn-secondary ls-btn-small"
-            disabled={busy}
-            onClick={toggleSuspended}
-          >
-            <Icon name={suspended ? 'play' : 'pause'} />
-            {suspended ? 'Unsuspend' : 'Suspend'}
-          </button>
-          <button
-            type="button"
-            className="ls-btn ls-btn-ghost ls-btn-small"
-            onClick={() => {
-              api
-                .openBrowser(card.noteId)
-                .catch((failure: unknown) => setError(errorMessage(failure)))
-            }}
-          >
-            <Icon name="edit" />
-            Edit in Anki
-          </button>
-        </div>
-        {error !== null && <Message tone="error">{error}</Message>}
+    <details className="ls-disclosure ls-bulk">
+      <summary>
+        Change all {formatCount(total)} {plural(total, 'result', 'results')}
+      </summary>
+      <div className="ls-actions">
+        <button
+          type="button"
+          className="ls-btn ls-btn-secondary ls-btn-small"
+          disabled={busy}
+          onClick={() => onBulk('suspend')}
+        >
+          <Icon name="pause" />
+          Turn all off
+        </button>
+        <button
+          type="button"
+          className="ls-btn ls-btn-secondary ls-btn-small"
+          disabled={busy}
+          onClick={() => onBulk('unsuspend')}
+        >
+          <Icon name="play" />
+          Turn all on
+        </button>
       </div>
-    </li>
+      <div className="ls-tag-form">
+        <label className="ls-label" htmlFor="ls-bulk-tag">
+          Tag for all of them
+        </label>
+        <input
+          id="ls-bulk-tag"
+          className="ls-input"
+          placeholder="e.g. High yield"
+          value={tag}
+          maxLength={100}
+          onChange={(event) => setTag(event.target.value)}
+        />
+        <button
+          type="button"
+          className="ls-btn ls-btn-secondary ls-btn-small"
+          disabled={busy || name === ''}
+          onClick={() => onBulk('addTag', name)}
+        >
+          Add tag
+        </button>
+        <button
+          type="button"
+          className="ls-btn ls-btn-ghost ls-btn-small"
+          disabled={busy || name === ''}
+          onClick={() => onBulk('removeTag', name)}
+        >
+          Remove tag
+        </button>
+      </div>
+    </details>
+  )
+}
+
+/** The lesson's name first, the folders it sits in muted before it. */
+function SectionHeading({ deck }: { deck: string }) {
+  const path = deckPath(deck)
+  const cut = path.lastIndexOf(' › ')
+  return (
+    <h2 className="ls-h3 ls-section-heading">
+      {cut >= 0 && <span className="ls-section-path">{path.slice(0, cut + 3)}</span>}
+      <span className="ls-section-leaf">{cut >= 0 ? path.slice(cut + 3) : path}</span>
+    </h2>
   )
 }

@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import base64
 import json
+from datetime import date
+from pathlib import Path
 from typing import Any
 
 import pytest
 from anki.collection import Collection
+from anki.notes import Note
 
 from helpers import add_basic, card_ids, deck_id
 from lecture_switch import bridge
@@ -22,6 +26,15 @@ from lecture_switch.bridge import (
     run_sync,
     str_arg,
 )
+from lecture_switch.curriculum import CurriculumError, resolve
+from lecture_switch.decks import DeckError
+from lecture_switch.grouping import GroupingError
+
+
+def deck_id_or_create(collection: Collection, name: str) -> int:
+    created = collection.decks.id(name)
+    assert created is not None
+    return int(created)
 
 
 def message(body: Any) -> str:
@@ -51,7 +64,8 @@ class TestParseRequest:
             (message({"id": -1, "type": "home"}), '"id"'),
             (message({"id": 1, "type": "deleteEverything"}), "unknown message type"),
             (message({"id": 1, "type": "home", "args": []}), '"args"'),
-            (PREFIX + " " * 100_001, "over 100000"),
+            (message({"id": 1, "type": "home", "args": {"x": " " * 100_000}}), "over 100000"),
+            (PREFIX + " " * (bridge.MAX_PICTURE_MESSAGE_CHARS + 1), "over"),
         ],
     )
     def test_refuses_what_breaks_the_protocol(self, raw: str, problem: str) -> None:
@@ -115,20 +129,49 @@ class TestSyncMessages:
     def test_search_cards_wire_format(self, collection: Collection) -> None:
         add_basic(collection, "Brachial plexus", "C5-T1", "Anatomy")
         data = run_sync(collection, request("searchCards", text="plexus", state="all"))
-        assert data["total"] == 1
-        assert set(data["cards"][0]) == {
-            "cardId",
-            "noteId",
+        assert (data["totalGroups"], data["totalCards"], data["complete"]) == (1, 1, True)
+        assert set(data["groups"][0]) == {
+            "key",
+            "noteIds",
+            "cardIds",
             "deck",
+            "kind",
             "question",
             "answer",
             "image",
-            "state",
+            "copies",
+            "occlusion",
+            "states",
+            "due",
         }
+        assert data["groups"][0]["states"] == {"new": 1}
 
-    def test_search_cards_rejects_an_unknown_state(self, collection: Collection) -> None:
-        with pytest.raises(BridgeError, match='"state"'):
-            run_sync(collection, request("searchCards", state="mastered"))
+    @pytest.mark.parametrize(("arg", "value"), [("state", "mastered"), ("kind", "video")])
+    def test_search_cards_rejects_an_unknown_filter(
+        self, collection: Collection, arg: str, value: str
+    ) -> None:
+        with pytest.raises(BridgeError, match=f'"{arg}"'):
+            run_sync(collection, request("searchCards", **{arg: value}))
+
+    def test_deck_tree_wire_format(self, collection: Collection) -> None:
+        add_basic(collection, "q", "a", "Anatomy::Back")
+        decks = run_sync(collection, request("deckTree"))["decks"]
+        assert [deck["name"] for deck in decks] == ["Anatomy", "Anatomy::Back"]
+        assert decks[1]["parentId"] == decks[0]["id"]
+        assert set(decks[0]) == {
+            "id",
+            "name",
+            "parentId",
+            "filtered",
+            "new",
+            "learning",
+            "review",
+            "due",
+            "ownCards",
+            "ownActive",
+            "cards",
+            "active",
+        }
 
     def test_pace_round_trip(self, collection: Collection) -> None:
         add_basic(collection, "q", "a", "Anatomy")
@@ -172,14 +215,379 @@ class TestOpMessages:
         assert data["states"] == {str(ids[0]): "suspended"}
         _, data = run_op(collection, request("setSuspended", cardIds=ids, suspended=False))
         assert data["states"] == {str(ids[0]): "new"}
-        with pytest.raises(BridgeError, match="cardIds"):
-            run_op(collection, request("setSuspended", cardIds=["1"], suspended=True))
+        for bad in (["1"], [], [0]):
+            with pytest.raises(BridgeError, match="cardIds"):
+                run_op(collection, request("setSuspended", cardIds=bad, suspended=True))
+
+    def test_switch_deck_reports_what_changed(self, collection: Collection) -> None:
+        add_basic(collection, "q", "a", "Anatomy::Back")
+        back = deck_id(collection, "Anatomy::Back")
+        _, data = run_op(collection, request("switchDeck", deckId=back, on=False))
+        assert data == {"deckId": back, "on": False, "changed": 1}
+        with pytest.raises(DeckError, match="no deck"):
+            run_op(collection, request("switchDeck", deckId=999_999, on=True))
+
+    def test_add_card_with_a_picture(self, collection: Collection) -> None:
+        anatomy = deck_id_or_create(collection, "Anatomy")
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+        picture = {"data": base64.b64encode(png).decode(), "mime": "image/png", "caption": "A"}
+        _, data = run_op(
+            collection,
+            request("addCard", kind="basic", deckId=anatomy, front="Name A", picture=picture),
+        )
+        assert "<img" in collection.get_note(data["noteId"]).fields[0]
+
+    @pytest.mark.parametrize(
+        ("picture", "problem"),
+        [
+            ("png", '"picture" must be an object'),
+            ({"data": "not base64!", "mime": "image/png"}, "not base64"),
+            ({"data": "", "mime": 3}, '"mime"'),
+        ],
+    )
+    def test_add_card_refuses_a_malformed_picture(
+        self, collection: Collection, picture: object, problem: str
+    ) -> None:
+        anatomy = deck_id_or_create(collection, "Anatomy")
+        with pytest.raises(BridgeError, match=problem):
+            run_op(
+                collection,
+                request("addCard", kind="basic", deckId=anatomy, front="q", picture=picture),
+            )
 
     def test_a_sync_message_is_not_run_as_an_op(self, collection: Collection) -> None:
         with pytest.raises(BridgeError, match="not an op message"):
             run_op(collection, request("home"))
 
 
+def pack_file(folder: Path, sessions: list[dict[str, Any]], outside: list[dict[str, Any]]) -> Path:
+    path = folder / "download.json"
+    path.write_text(
+        json.dumps(
+            {
+                "format": "curriculum-pack",
+                "version": 1,
+                "module": {
+                    "key": "m",
+                    "name": "Module M",
+                    "start": "2026-10-26",
+                    "end": "2026-12-11",
+                },
+                "weeks": [{"week": 1, "title": "Skin", "start": "2026-10-26"}],
+                "sessions": sessions,
+                "outside": outside,
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def lab(session_id: str, guids: list[str]) -> dict[str, Any]:
+    return {
+        "id": session_id,
+        "week": 1,
+        "session": 1,
+        "order": 0,
+        "title": f"Lab {session_id}",
+        "kind": "lab",
+        "available": "2026-10-27",
+        "notes": [{"guid": guid} for guid in guids],
+    }
+
+
+class TestTagMessages:
+    def test_tree_switch_and_edit(self, collection: Collection) -> None:
+        note = add_basic(collection, "trapezius", "back", "Deck")
+        _, edited = run_op(
+            collection, request("editTags", noteIds=[note.id], add=["Anatomy::Back"], remove=[])
+        )
+        assert edited == {"tags": ["Anatomy::Back"]}
+
+        tree = run_sync(collection, request("tagTree"))
+        assert tree["tags"] == [
+            {"name": "Anatomy", "notes": 1, "cards": 1, "active": 1},
+            {"name": "Anatomy::Back", "notes": 1, "cards": 1, "active": 1},
+        ]
+
+        _, switched = run_op(collection, request("switchTag", tag="Anatomy", on=False))
+        assert switched == {"tag": "Anatomy", "on": False, "changed": 1}
+        found = run_sync(collection, request("searchCards", tag="Anatomy", state="suspended"))
+        assert found["totalGroups"] == 1
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            {"noteIds": [], "add": ["A"]},
+            {"noteIds": [1], "add": "A"},
+            {"noteIds": [1], "add": ["x" * 101]},
+            {"noteIds": [1], "add": [""]},
+        ],
+    )
+    def test_edit_tags_checks_its_arguments(
+        self, collection: Collection, args: dict[str, Any]
+    ) -> None:
+        with pytest.raises(BridgeError):
+            run_op(collection, request("editTags", **args))
+
+
+class TestDetailAndCleanUp:
+    def test_group_detail_wire_format(self, collection: Collection) -> None:
+        note = add_basic(collection, "Nerve to deltoid?", "Axillary", "Deck")
+        detail = run_sync(collection, request("groupDetail", noteIds=[note.id]))
+        (card,) = card_ids(collection, note)
+        assert detail == {
+            "noteType": "Basic",
+            "shape": "front-back",
+            "fields": [
+                {"name": "Front", "text": "Nerve to deltoid?"},
+                {"name": "Back", "text": "Axillary"},
+            ],
+            "cards": [
+                {"id": card, "noteId": note.id, "label": "Axillary", "state": "new", "due": False}
+            ],
+            "totalCards": 1,
+            "tags": [],
+            "decks": ["Deck"],
+        }
+
+    def test_check_up_then_clean_up_then_restore(self, collection: Collection) -> None:
+        add_basic(collection, "Q", "A", "Deck")
+        copy = add_basic(collection, "Q", "A", "Deck")
+        (extra,) = card_ids(collection, copy)
+
+        before = run_sync(collection, request("checkUp"))
+        assert before == {
+            "reasons": [{"reason": "extra-copy", "cards": 1, "on": 1}],
+            "cards": 1,
+            "on": 1,
+            "mediaIncomplete": False,
+        }
+        _, cleaned = run_op(collection, request("cleanUp"))
+        assert cleaned == {"suspended": 1, "byReason": {"extra-copy": 1}}
+        assert run_sync(collection, request("checkUp"))["on"] == 0
+
+        scoped = run_sync(
+            collection, request("searchCards", scope={"kind": "problems", "reason": "extra-copy"})
+        )
+        assert [group["cardIds"] for group in scoped["groups"]] == [[extra]]
+
+        _, restored = run_op(collection, request("restoreCards", cardIds=[extra]))
+        assert restored == {"restored": 1}
+
+    @pytest.mark.parametrize(
+        "scope",
+        [
+            "problems",
+            {"kind": "nope"},
+            {"kind": "problems", "reason": "made-up"},
+            {"kind": "outside"},
+        ],
+    )
+    def test_search_refuses_a_malformed_scope(self, collection: Collection, scope: object) -> None:
+        with pytest.raises(BridgeError):
+            run_sync(collection, request("searchCards", scope=scope))
+
+
+class TestActOnSearch:
+    def test_changes_everything_the_search_finds(self, collection: Collection) -> None:
+        for index in range(3):
+            add_basic(collection, f"brachial plexus {index}", "back", "Deck")
+        other = add_basic(collection, "femur", "back", "Deck")
+
+        _, off = run_op(collection, request("actOnSearch", text="brachial", action="suspend"))
+        assert off == {"groups": 3, "cards": 3, "changed": 3}
+        assert card_ids(collection, other)[0] not in collection.find_cards("is:suspended")
+
+        _, tagged = run_op(
+            collection, request("actOnSearch", text="brachial", action="addTag", tagName="Week 2")
+        )
+        assert tagged["changed"] == 3
+        assert len(collection.find_notes("tag:Week_2")) == 3
+
+        _, on = run_op(collection, request("actOnSearch", text="brachial", action="unsuspend"))
+        assert on["changed"] == 3
+
+    def test_refuses_an_unknown_action_or_an_empty_search(self, collection: Collection) -> None:
+        add_basic(collection, "femur", "back", "Deck")
+        with pytest.raises(BridgeError, match="action"):
+            run_op(collection, request("actOnSearch", text="femur", action="delete"))
+        with pytest.raises(BridgeError, match="no cards match"):
+            run_op(collection, request("actOnSearch", text="nothing here", action="suspend"))
+
+
+class TestPackMessages:
+    def test_install_list_switch_and_remove(self, collection: Collection, tmp_path: Path) -> None:
+        inside = add_basic(collection, "in the lab", "A", "Deck")
+        outside = add_basic(collection, "not named", "A", "Deck")
+        bridge.configure(tmp_path / "packs")
+        source = pack_file(tmp_path, [lab("lab-1", [inside.guid])], [{"guid": outside.guid}])
+
+        installed = bridge.install_pack(collection, source)
+        assert installed["key"] == "m"
+        assert installed["sessions"][0] == {
+            "id": "lab-1",
+            "week": 1,
+            "order": 0,
+            "title": "Lab lab-1",
+            "kind": "lab",
+            "available": "2026-10-27",
+            "taught": True,
+            "cards": 1,
+            "active": 1,
+            "due": 0,
+        }
+        assert installed["outside"] == {"cards": 1, "active": 1, "due": 0}
+        assert (installed["listedNotes"], installed["foundNotes"]) == (2, 2)
+
+        listed = run_sync(collection, request("curriculum"))
+        assert [pack["key"] for pack in listed["packs"]] == ["m"]
+
+        scope = {"kind": "sessions", "pack": "m", "sessionIds": ["lab-1"]}
+        found = run_sync(collection, request("searchCards", scope=scope))
+        assert [group["question"] for group in found["groups"]] == ["in the lab"]
+
+        _, switched = run_op(
+            collection, request("switchSessions", pack="m", sessionIds=["lab-1"], on=False)
+        )
+        assert switched == {"on": False, "changed": 1}
+        _, hidden = run_op(collection, request("switchOutside", pack="m", on=False))
+        assert hidden == {"on": False, "changed": 1}
+        scoped = run_sync(
+            collection, request("searchCards", scope={"kind": "outside", "pack": "m"})
+        )
+        assert [group["question"] for group in scoped["groups"]] == ["not named"]
+
+        assert run_sync(collection, request("removePack", key="m")) == {}
+        assert run_sync(collection, request("curriculum")) == {"packs": []}
+        with pytest.raises(CurriculumError):
+            run_op(collection, request("switchOutside", pack="m", on=True))
+
+    def test_taught_follows_the_day(self, collection: Collection, tmp_path: Path) -> None:
+        note = add_basic(collection, "in the lab", "A", "Deck")
+        bridge.configure(tmp_path / "packs")
+        bridge.install_pack(collection, pack_file(tmp_path, [lab("lab-1", [note.guid])], []))
+        resolved = resolve(collection, bridge.pack_store().get("m"))
+        early = bridge.pack_message(resolved, today=date(2026, 10, 26))
+        assert early["sessions"][0]["taught"] is False
+
+
 def test_every_message_type_has_exactly_one_kind() -> None:
     kinds = [bridge.SYNC_TYPES, bridge.OP_TYPES, bridge.ACTION_TYPES]
     assert sum(len(kind) for kind in kinds) == len(set().union(*kinds))
+
+
+class TestGroupingMessages:
+    def tagged(self, collection: Collection, front: str, tag: str) -> Note:
+        note = add_basic(collection, front, "back", "Deck")
+        note.tags = [tag]
+        collection.update_note(note)
+        return note
+
+    def test_choices_folders_scope_and_switch(self, collection: Collection) -> None:
+        # The fronts share no words within a tag, so only the tags file these cards.
+        for system in ("cardio", "renal", "neuro"):
+            for word in ("one", "two", "three", "four"):
+                self.tagged(collection, word, f"System::{system}")
+        deck = deck_id_or_create(collection, "Deck")
+
+        found = run_sync(collection, request("groupings", deckId=deck))
+        assert (found["deckId"], found["cards"], found["auto"]) == (deck, 12, "tag:system")
+        assert found["choices"][0] == {
+            "id": "tag:system",
+            "kind": "tag",
+            "name": "System",
+            "folders": 3,
+            "covered": 12,
+            "total": 12,
+            "score": 1.0,
+            "fits": True,
+            "same": [],
+        }
+        assert found["choices"][-1]["id"] == "none"
+
+        folders = run_sync(collection, request("groupFolders", deckId=deck, grouping="tag:system"))
+        assert folders == {
+            "folders": [
+                {"path": [name], "cards": 4, "active": 4, "folders": 0}
+                for name in ("cardio", "neuro", "renal")
+            ]
+        }
+
+        scope = {"kind": "group", "deckId": deck, "grouping": "tag:system", "path": ["renal"]}
+        listed = run_sync(collection, request("searchCards", scope=scope))
+        assert sorted(group["question"] for group in listed["groups"]) == [
+            "four",
+            "one",
+            "three",
+            "two",
+        ]
+        assert listed["totalCards"] == 4
+
+        _, switched = run_op(
+            collection,
+            request("switchFolder", deckId=deck, grouping="tag:system", path=["renal"], on=False),
+        )
+        assert switched == {"on": False, "changed": 4}
+        after = run_sync(collection, request("groupFolders", deckId=deck, grouping="tag:system"))
+        assert [each["active"] for each in after["folders"]] == [4, 4, 0]
+
+    def test_weeks_are_offered_only_when_asked_for(
+        self, collection: Collection, tmp_path: Path
+    ) -> None:
+        notes = [add_basic(collection, f"front {number}", "A", "Deck") for number in range(6)]
+        bridge.configure(tmp_path / "packs")
+        bridge.install_pack(
+            collection,
+            pack_file(
+                tmp_path,
+                [lab("lab-1", [note.guid for note in notes[:3]])],
+                [{"guid": note.guid} for note in notes[3:]],
+            ),
+        )
+        deck = deck_id_or_create(collection, "Deck")
+
+        without = run_sync(collection, request("groupings", deckId=deck))
+        with_weeks = run_sync(collection, request("groupings", deckId=deck, weeks=True))
+
+        assert "week" not in [choice["kind"] for choice in without["choices"]]
+        assert with_weeks["choices"][0]["kind"] == "week"
+        folders = run_sync(collection, request("groupFolders", deckId=deck, grouping="week"))
+        assert [each["path"] for each in folders["folders"]] == [
+            ["Week 1"],
+            ["Not in the objectives"],
+        ]
+        inside = run_sync(
+            collection, request("groupFolders", deckId=deck, grouping="week", path=["Week 1"])
+        )
+        assert inside["folders"] == [
+            {"path": ["Week 1", "Lab lab-1"], "cards": 3, "active": 3, "folders": 0}
+        ]
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            {"deckId": 0, "grouping": "added"},
+            {"deckId": 987654321, "grouping": "added"},
+            {"grouping": "added"},
+            {"deckId": 1, "grouping": "sideways"},
+            {"deckId": 1, "grouping": "added", "path": "Back"},
+            {"deckId": 1, "grouping": "x" * 301},
+        ],
+    )
+    def test_refuses_a_malformed_folder_request(
+        self, collection: Collection, args: dict[str, Any]
+    ) -> None:
+        with pytest.raises((BridgeError, GroupingError)):
+            run_sync(collection, request("groupFolders", **args))
+        with pytest.raises((BridgeError, GroupingError)):
+            run_sync(collection, request("searchCards", scope={"kind": "group", **args}))
+
+    def test_a_folder_switch_names_a_folder(self, collection: Collection) -> None:
+        add_basic(collection, "front", "back", "Deck")
+        deck = deck_id_or_create(collection, "Deck")
+        with pytest.raises(GroupingError, match="name a folder"):
+            run_op(
+                collection,
+                request("switchFolder", deckId=deck, grouping="added", path=[], on=False),
+            )

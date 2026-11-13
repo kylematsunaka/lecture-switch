@@ -1,5 +1,7 @@
 // The shapes Python sends, defined once in src/lecture_switch/bridge.py
-// (home_message, cards_message, pace_message, _decks).
+// (home_message, deck_tree_message, groups_message, detail_message,
+// tags_message, pack_message, choices_message, folders_message, pace_message,
+// _decks, _check_up).
 
 export interface DeckDue {
   id: number
@@ -20,6 +22,34 @@ export interface HomeData {
   totalCards: number
 }
 
+/** One deck, parents before children. Due counts include subdecks and Anki's limits. */
+export interface DeckEntry {
+  id: number
+  name: string
+  parentId: number | null
+  filtered: boolean
+  new: number
+  learning: number
+  review: number
+  due: number
+  /** Cards in this deck alone, and how many of them aren't suspended. */
+  ownCards: number
+  ownActive: number
+  /** The same, subdecks included. */
+  cards: number
+  active: number
+}
+
+export interface DeckTreeData {
+  decks: DeckEntry[]
+}
+
+export interface SwitchResult {
+  deckId: number
+  on: boolean
+  changed: number
+}
+
 export interface DeckOption {
   id: number
   name: string
@@ -33,19 +63,194 @@ export interface DecksData {
 export const CARD_STATES = ['all', 'due', 'new', 'suspended'] as const
 export type CardStateFilter = (typeof CARD_STATES)[number]
 
-export interface CardSummary {
-  cardId: number
-  noteId: number
+export const GROUP_KINDS = ['all', 'basic', 'cloze', 'picture'] as const
+export type GroupKindFilter = (typeof GROUP_KINDS)[number]
+export type GroupKind = Exclude<GroupKindFilter, 'all'>
+
+export type CardState = 'new' | 'learning' | 'review' | 'suspended' | 'buried'
+
+/** Cards a student would call one thing: a note's cards, an occlusion set, or exact copies. */
+export interface CardGroup {
+  key: string
+  noteIds: number[]
+  cardIds: number[]
   deck: string
+  kind: GroupKind
   question: string
   answer: string
   image: string | null
-  state: 'new' | 'learning' | 'review' | 'suspended' | 'buried'
+  copies: number
+  occlusion: boolean
+  states: Partial<Record<CardState, number>>
+  due: number
 }
 
-export interface CardResults {
+export interface GroupResults {
+  totalGroups: number
+  totalCards: number
+  /** False when more notes matched than one search reads. */
+  complete: boolean
+  groups: CardGroup[]
+}
+
+/** One tag, or a parent that exists because a child does. Counts include its children. */
+export interface TagEntry {
+  name: string
+  notes: number
+  cards: number
+  active: number
+}
+
+export interface TagTreeData {
+  tags: TagEntry[]
+}
+
+export const GROUP_SHAPES = ['front-back', 'both-ways', 'many-ways', 'cloze', 'picture'] as const
+export type GroupShape = (typeof GROUP_SHAPES)[number]
+
+/** One card inside an opened row: the label or blank it asks, and its state. */
+export interface CardLine {
+  id: number
+  noteId: number
+  label: string
+  state: CardState
+  due: boolean
+}
+
+/** What an opened row shows: its type, sides, cards, tags and decks. */
+export interface GroupDetail {
+  noteType: string
+  shape: GroupShape
+  fields: { name: string; text: string }[]
+  cards: CardLine[]
+  totalCards: number
+  tags: string[]
+  decks: string[]
+}
+
+export const PROBLEM_REASONS = [
+  'blank-front',
+  'no-blank',
+  'missing-picture',
+  'no-answer',
+  'extra-copy',
+] as const
+export type ProblemReason = (typeof PROBLEM_REASONS)[number]
+
+/** Broken cards and extra copies found in the collection, and how many are still on. */
+export interface CheckUp {
+  reasons: { reason: ProblemReason; cards: number; on: number }[]
+  cards: number
+  on: number
+  /** True when most pictures are missing: media hasn't downloaded yet. */
+  mediaIncomplete: boolean
+}
+
+export interface CleanResult {
+  suspended: number
+  byReason: Partial<Record<ProblemReason, number>>
+}
+
+export interface PackWeek {
+  week: number
+  title: string
+  start: string
+}
+
+export interface PackSession {
+  id: string
+  week: number
+  order: number
+  title: string
+  kind: string
+  available: string
+  taught: boolean
+  cards: number
+  active: number
+  due: number
+}
+
+/** An installed curriculum pack, matched against this collection. */
+export interface PackData {
+  key: string
+  name: string
+  start: string
+  end: string
+  weeks: PackWeek[]
+  sessions: PackSession[]
+  outside: { cards: number; active: number; due: number }
+  listedNotes: number
+  foundNotes: number
+}
+
+export interface CurriculumData {
+  packs: PackData[]
+}
+
+export const GROUPING_KINDS = [
+  'week',
+  'subdeck',
+  'tag',
+  'field',
+  'added',
+  'type',
+  'topic',
+  'none',
+] as const
+export type GroupingKind = (typeof GROUPING_KINDS)[number]
+
+/** One way to file a deck into folders, scored against that deck (fit.py). */
+export interface GroupingChoice {
+  /** "subdeck", "tag:<branch>", "field:<name>", "added", "type", "topic", "week" or "none". */
+  id: string
+  kind: GroupingKind
+  /** The tag branch or the field; null for the rest. */
+  name: string | null
+  /** Folders at the top level, cards that get one, and cards in the deck. */
+  folders: number
+  covered: number
   total: number
-  cards: CardSummary[]
+  score: number
+  fits: boolean
+  /** Other groupings that make the same folders. */
+  same: { kind: GroupingKind; name: string | null }[]
+}
+
+export interface GroupingsData {
+  deckId: number
+  cards: number
+  /** The id of the choice the deck opens with. */
+  auto: string
+  choices: GroupingChoice[]
+}
+
+/** One folder of a grouping. A path ending in "__other__" holds the cards with no folder. */
+export interface GroupFolder {
+  path: string[]
+  cards: number
+  active: number
+  /** Folders directly inside it. */
+  folders: number
+}
+
+export interface GroupFoldersData {
+  folders: GroupFolder[]
+}
+
+/** Cards a search is narrowed to, beyond a deck or a tag. */
+export type SearchScope =
+  | { kind: 'sessions'; pack: string; sessionIds: string[] }
+  | { kind: 'outside'; pack: string }
+  | { kind: 'problems'; reason: ProblemReason | null }
+  | { kind: 'group'; deckId: number; grouping: string; path: string[] }
+
+export const SEARCH_ACTIONS = ['suspend', 'unsuspend', 'addTag', 'removeTag'] as const
+export type SearchAction = (typeof SEARCH_ACTIONS)[number]
+
+export interface SearchActionResult {
+  groups: number
+  cards: number
+  changed: number
 }
 
 export interface Pace {
@@ -60,6 +265,18 @@ export interface Pace {
 
 export const CARD_KINDS = ['basic', 'cloze'] as const
 export type CardKind = (typeof CARD_KINDS)[number]
+
+export const PICTURE_SIDES = ['front', 'back'] as const
+export type PictureSide = (typeof PICTURE_SIDES)[number]
+
+/** A picture with its labels drawn in, as the Add tab sends it. */
+export interface PictureInput {
+  /** Base64, without a data: prefix. */
+  data: string
+  mime: 'image/png' | 'image/jpeg'
+  side: PictureSide
+  caption: string
+}
 
 export interface AddedCard {
   noteId: number

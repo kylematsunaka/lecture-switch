@@ -1,20 +1,55 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import type { Api } from '../api'
 import { sampleData } from '../sample'
-import { DEFAULT_PREFS, type Prefs } from '../storage'
+import { DEFAULT_PREFS, TOP_PLACES, withFolderChoice, type Place, type Prefs } from '../storage'
 import { spyApi } from '../test/support'
-import type { CardSummary } from '../types'
-import { CardsTab } from './CardsTab'
+import type { CardGroup } from '../types'
+import { CardsTab, groupKindLabel, groupStatus, groupTitle, sectionsOf } from './CardsTab'
+import { shapeLabel } from './GroupRow'
 
-function Harness({ api, initial }: { api: Api; initial?: Prefs['search'] }) {
-  const [query, setQuery] = useState(initial ?? DEFAULT_PREFS.search)
-  return <CardsTab api={api} query={query} onQueryChange={setQuery} />
+const ANATOMY: Place = { by: 'deck', deckId: 10 }
+const EVERYTHING = { deckId: null, tag: null, scope: null }
+
+function Harness({
+  api,
+  query: initialQuery,
+  place: initialPlace = TOP_PLACES.deck,
+  usu = false,
+  folderBy: initialFolderBy = {},
+}: {
+  api: Api
+  query?: Prefs['search']
+  place?: Place
+  usu?: boolean
+  folderBy?: Prefs['folderBy']
+}) {
+  const [query, setQuery] = useState(initialQuery ?? DEFAULT_PREFS.search)
+  const [place, setPlace] = useState(initialPlace)
+  const [folderBy, setFolderBy] = useState(initialFolderBy)
+  return (
+    <>
+      <CardsTab
+        api={api}
+        query={query}
+        place={place}
+        usu={usu}
+        folderBy={folderBy}
+        onQueryChange={setQuery}
+        onPlaceChange={setPlace}
+        onFolderByChange={(deckId, grouping) =>
+          setFolderBy((previous) => withFolderChoice(previous, deckId, grouping))
+        }
+      />
+      <output data-testid="folder-by">{JSON.stringify(folderBy)}</output>
+    </>
+  )
 }
 
 const results = () => screen.findByRole('region', { name: 'Results' })
+const open = (name: string) => screen.findByRole('button', { name: `Open ${name}` })
 
 /** The whole count line, matched exactly: its numbers are separate mono spans. */
 const expectCount = (text: string) =>
@@ -24,86 +59,565 @@ const expectCount = (text: string) =>
     ),
   )
 
-describe('CardsTab', () => {
-  test('lists every card with its count', async () => {
+const sampleGroup = (key: string): CardGroup => {
+  const found = sampleData().groups.find((group) => group.key === key)
+  if (found === undefined) throw new Error(`no sample group ${key}`)
+  return found
+}
+
+describe('folders', () => {
+  test('the top shows folders, and no card list until one is opened or searched', async () => {
     render(<Harness api={spyApi()} />)
-    const list = await results()
-    expect(within(list).getByRole('status')).toHaveTextContent('5 cards')
-    expect(within(list).getAllByRole('listitem')).toHaveLength(5)
+    expect(await open('USU Official Anatomy Deck')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open MSK Week 1' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Results' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Folders' })).not.toBeInTheDocument()
   })
 
-  test('searching sends the words and shows only matches', async () => {
+  test('opening folders down to a lesson lists its cards, each thing once', async () => {
     const user = userEvent.setup()
     const api = spyApi()
     render(<Harness api={api} />)
-    await results()
+    await user.click(await open('USU Official Anatomy Deck'))
+    await user.click(await open('MSK/I'))
+    await user.click(await open('Anatomy - cadaver (USUHS)'))
+    await user.click(await open('Back'))
+    await expectCount('4 results · 23 cards')
+    expect(api.searchCards).toHaveBeenLastCalledWith({
+      text: '',
+      state: 'all',
+      kind: 'all',
+      deckId: 15,
+      tag: null,
+      scope: null,
+      limit: 50,
+    })
+    const trail = within(screen.getByRole('navigation', { name: 'Folders' }))
+    expect(trail.getByText('Back')).toHaveAttribute('class', 'ls-crumb-current')
+    await user.click(trail.getByRole('button', { name: 'All decks' }))
+    expect(await open('Korean vocabulary')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Results' })).not.toBeInTheDocument()
+  })
+
+  test("a lesson's switch turns it off and says what changed", async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={{ by: 'deck', deckId: 14 }} />)
+    const back = await screen.findByRole('switch', { name: 'Back' })
+    expect(back).toBeChecked()
+    await user.click(back)
+    expect(api.switchDeck).toHaveBeenCalledWith(15, false, true)
+    expect(await screen.findByText('Back is off: 232 cards turned off.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Back' })).not.toBeChecked())
+  })
+
+  test('a whole top-level deck has no switch', async () => {
+    render(<Harness api={spyApi()} />)
+    await open('USU Official Anatomy Deck')
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  })
+
+  test('tags are folders with switches, and a tag covers its children', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} />)
+    await user.click(await screen.findByRole('radio', { name: 'Tag' }))
+    expect(await open('Anatomy')).toBeInTheDocument()
+    await user.click(await screen.findByRole('switch', { name: 'High yield' }))
+    expect(api.switchTag).toHaveBeenCalledWith('High_yield', false)
+    await user.click(await open('Anatomy'))
+    expect(await open('Back')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open Upper limb' })).toBeInTheDocument()
+    await expectCount('3 results · 171 cards')
+    expect(api.searchCards).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tag: 'Anatomy', deckId: null }),
+    )
+  })
+
+  test('weeks are offered only to a USU student with a pack', async () => {
+    const { unmount } = render(<Harness api={spyApi()} />)
+    await open('MSK Week 1')
+    expect(screen.queryByRole('radio', { name: 'Week' })).not.toBeInTheDocument()
+    unmount()
+    const data = sampleData()
+    data.pack = null
+    render(<Harness api={spyApi(data)} usu />)
+    await open('MSK Week 1')
+    expect(screen.queryByRole('radio', { name: 'Week' })).not.toBeInTheDocument()
+  })
+
+  test('a pack files cards by week, then lab, each with a switch', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} usu />)
+    await user.click(await screen.findByRole('radio', { name: 'Week' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Module 2: Musculoskeletal and Integument' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open Week 2' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open Week 5' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open Not in the objectives' })).toBeInTheDocument()
+
+    await user.click(await open('Week 1'))
+    await expectCount('4 results · 19 cards')
+    await user.click(
+      await screen.findByRole('switch', {
+        name: 'Lab 2: Skull, vertebrae, scapula, ilium and the back',
+      }),
+    )
+    expect(api.switchSessions).toHaveBeenCalledWith('msk2', ['lab.msk2.lab-02'], false)
+
+    await user.click(await open('Lab 1: Vertebral column and spinal cord'))
+    await expectCount('1 result · 2 cards')
+    expect(api.searchCards).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        scope: { kind: 'sessions', pack: 'msk2', sessionIds: ['lab.msk2.lab-01'] },
+      }),
+    )
+  })
+
+  test('cards no objective names can be turned off together', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} usu place={TOP_PLACES.week} />)
+    await user.click(await screen.findByRole('switch', { name: 'Not in the objectives' }))
+    expect(api.switchOutside).toHaveBeenCalledWith('msk2', true)
+  })
+})
+
+describe('clean-up', () => {
+  test('one button turns off broken cards and extra copies', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} />)
+    const banner = await screen.findByRole('region', { name: 'Clean-up' })
+    expect(banner.textContent?.replace(/\s+/g, ' ')).toContain(
+      '7 cards that are broken or extra copies are still on.',
+    )
+    await user.click(within(banner).getByRole('button', { name: 'Turn them off' }))
+    expect(api.cleanUp).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText(/7 cards turned off/)).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Clean-up' })).not.toBeInTheDocument(),
+    )
+    expect(await open('Broken cards and extra copies')).toBeInTheDocument()
+  })
+
+  test('its folder lists each reason, and turning a card on keeps it on', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} />)
+    await user.click(await screen.findByRole('button', { name: 'See them' }))
+    expect(await open('Nothing on the front')).toBeInTheDocument()
+    await user.click(await open('Extra copies'))
+    await expectCount('1 result · 1 card')
+    await user.click(
+      await screen.findByRole('button', { name: /Nerve injured in a midshaft humerus fracture/ }),
+    )
+    await user.click(await screen.findByRole('button', { name: 'Turn off' }))
+    await user.click(await screen.findByRole('button', { name: 'Turn on' }))
+    await waitFor(() => expect(api.restoreCards).toHaveBeenCalledWith([100_000]))
+  })
+
+  test('says when pictures have not downloaded yet', async () => {
+    const api = spyApi(sampleData(), {
+      checkUp: () =>
+        Promise.resolve({
+          reasons: [{ reason: 'missing-picture', cards: 40, on: 40 }],
+          cards: 40,
+          on: 0,
+          mediaIncomplete: true,
+        }),
+    })
+    render(<Harness api={api} place={{ by: 'cleanup', reason: null }} />)
+    expect(await screen.findByText(/Most pictures aren't on this computer yet/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Turn them off' })).not.toBeInTheDocument()
+  })
+})
+
+describe('searching', () => {
+  test('from the top it searches everything', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} />)
     await user.type(screen.getByLabelText('Search cards'), 'plexus{Enter}')
+    await expectCount('2 results · 168 cards')
     expect(api.searchCards).toHaveBeenLastCalledWith({
       text: 'plexus',
       state: 'all',
-      deckId: null,
+      kind: 'all',
+      ...EVERYTHING,
       limit: 50,
     })
-    await expectCount('1 card')
   })
 
-  test('the state filter narrows the list', async () => {
+  test('the type filter shows only pictures', async () => {
     const user = userEvent.setup()
-    render(<Harness api={spyApi()} />)
+    render(<Harness api={spyApi()} place={ANATOMY} />)
+    await expectCount('7 results · 192 cards')
+    await user.click(screen.getByRole('radio', { name: 'Picture' }))
+    await expectCount('3 results · 184 cards')
+    expect(screen.getByText('Picture · 12 labels')).toBeInTheDocument()
+    expect(screen.getByText('Picture · 83 labels · 2 copies')).toBeInTheDocument()
+  })
+
+  test('the Off filter narrows the list', async () => {
+    const user = userEvent.setup()
+    render(<Harness api={spyApi()} place={ANATOMY} />)
     await results()
-    await user.click(screen.getByRole('radio', { name: 'Suspended' }))
-    await expectCount('1 card')
-    expect(screen.getByText('Femoral nerve roots')).toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: 'Off' }))
+    await expectCount('1 result · 1 card')
+    expect(screen.getByText('Boundaries of the suboccipital triangle')).toBeInTheDocument()
   })
 
-  test('opening a card shows its answer; suspending updates that row in place', async () => {
+  test('one action changes every result, shown or not', async () => {
     const user = userEvent.setup()
     const api = spyApi()
-    render(<Harness api={api} />)
-    const row = await screen.findByRole('button', { name: /Roots of the brachial plexus/ })
-    expect(row).toHaveAttribute('aria-expanded', 'false')
-    await user.click(row)
-    expect(row).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText('C5 to T1')).toBeVisible()
-    await user.click(screen.getByRole('button', { name: 'Suspend' }))
-    expect(await screen.findByRole('button', { name: 'Unsuspend' })).toBeInTheDocument()
-    expect(api.setSuspended).toHaveBeenCalledWith([1], true)
-    // The same row node, still open: nothing under the cursor was rebuilt.
-    const sameRow = screen.getByRole('button', { name: /Roots of the brachial plexus/ })
-    expect(sameRow).toBe(row)
-    expect(within(sameRow).getByText('Suspended')).toBeInTheDocument()
-    expect(api.searchCards).toHaveBeenCalledTimes(1)
-  })
+    render(<Harness api={api} query={{ text: 'plexus', state: 'all', kind: 'all' }} />)
+    await user.click(await screen.findByText('Change all 2 results'))
+    await user.click(screen.getByRole('button', { name: 'Turn all off' }))
+    const filter = { text: 'plexus', state: 'all', kind: 'all', ...EVERYTHING }
+    expect(api.actOnSearch).toHaveBeenCalledWith(filter, 'suspend', undefined)
+    expect(await screen.findByText('168 cards turned off.')).toBeInTheDocument()
 
-  test('Edit in Anki opens that note in Anki', async () => {
-    const user = userEvent.setup()
-    const api = spyApi()
-    render(<Harness api={api} />)
-    await user.click(await screen.findByRole('button', { name: /Femoral nerve roots/ }))
-    await user.click(screen.getByRole('button', { name: 'Edit in Anki' }))
-    expect(api.openBrowser).toHaveBeenCalledWith(104)
+    await user.click(await screen.findByText('Change all 2 results'))
+    await user.type(screen.getByLabelText('Tag for all of them'), 'High yield')
+    await user.click(screen.getByRole('button', { name: 'Add tag' }))
+    expect(api.actOnSearch).toHaveBeenLastCalledWith(filter, 'addTag', 'High yield')
+    expect(await screen.findByText('Tagged 168 notes "High yield".')).toBeInTheDocument()
   })
 
   test('no matches says what to change, with no empty list beside it', async () => {
-    render(<Harness api={spyApi()} initial={{ text: 'zzz', state: 'all', deckId: null }} />)
-    expect(await screen.findByText(/No cards match/)).toBeInTheDocument()
-    expect(screen.queryByRole('list')).not.toBeInTheDocument()
+    render(<Harness api={spyApi()} query={{ text: 'zzz', state: 'all', kind: 'all' }} />)
+    expect(await screen.findByText(/No cards here match/)).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Results' })).not.toBeInTheDocument()
   })
 
   test('long results page by fifty and count honestly', async () => {
     const user = userEvent.setup()
     const data = sampleData()
-    const template = data.cards[0] as CardSummary
-    data.cards = Array.from({ length: 60 }, (_, index) => ({
+    const template = sampleGroup('sample:7')
+    data.groups = Array.from({ length: 60 }, (_, index) => ({
       ...template,
-      cardId: index + 1,
+      key: `g${index}`,
       question: `Card ${index + 1}`,
     }))
-    render(<Harness api={spyApi(data)} />)
-    const list = await results()
-    expect(within(list).getAllByRole('status')[0]).toHaveTextContent('Showing 50 of 60 cards')
+    render(<Harness api={spyApi(data)} place={{ by: 'deck', deckId: 30 }} />)
+    await expectCount('Showing 50 of 60 results · 60 cards')
     await user.click(screen.getByRole('button', { name: 'Show 10 more' }))
-    await expectCount('60 cards')
+    await expectCount('60 results · 60 cards')
     expect(screen.queryByRole('button', { name: /more$/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('an opened row', () => {
+  test('says what it is, shows both sides, and turns off in place', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={ANATOMY} />)
+    const row = await screen.findByRole('button', { name: /Action of the trapezius/ })
+    expect(within(row).getByText('Asked both ways')).toBeInTheDocument()
+    await user.click(row)
+    expect(row).toHaveAttribute('aria-expanded', 'true')
+    expect(await screen.findByText('A front and a back, asked both ways')).toBeVisible()
+    expect(screen.getByText(/Note type: Basic/)).toBeVisible()
+    expect(screen.getByText('Elevates and rotates the scapula')).toBeVisible()
+    expect(api.groupDetail).toHaveBeenCalledWith([2000], [20_000, 20_001])
+    expect(screen.getByText('2 cards inside')).toBeVisible()
+
+    const searches = vi.mocked(api.searchCards).mock.calls.length
+    await user.click(screen.getByRole('button', { name: 'Turn off all 2' }))
+    expect(await screen.findByRole('button', { name: 'Turn on' })).toBeInTheDocument()
+    expect(api.setSuspended).toHaveBeenCalledWith([20_000, 20_001], true)
+    // The same row node, still open: nothing under the cursor was rebuilt.
+    const sameRow = screen.getByRole('button', { name: /Action of the trapezius/ })
+    expect(sameRow).toBe(row)
+    expect(within(sameRow).getByText('Off')).toBeInTheDocument()
+    expect(api.searchCards).toHaveBeenCalledTimes(searches)
+  })
+
+  test('one label of a picture can be turned off on its own', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={ANATOMY} />)
+    const row = await screen.findByRole('button', { name: /Muscles of the back/ })
+    await user.click(row)
+    expect(await screen.findByText('One picture with 12 labels, a card for each')).toBeVisible()
+    expect(screen.getByText('Label 3')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Turn off Trapezius' }))
+    expect(api.setSuspended).toHaveBeenCalledWith([10_000], true)
+    expect(await screen.findByRole('button', { name: 'Turn on Trapezius' })).toBeInTheDocument()
+    expect(within(row).getByText('1 off')).toBeInTheDocument()
+  })
+
+  test('tags can be added and removed', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={ANATOMY} />)
+    await user.click(await screen.findByRole('button', { name: /Action of the trapezius/ }))
+    const tags = await screen.findByRole('list', { name: 'Tags on this card' })
+    expect(within(tags).getByText('Anatomy › Back')).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Add a tag'), 'Week 2{Enter}')
+    expect(api.editTags).toHaveBeenCalledWith([2000], ['Week 2'], [])
+    expect(await within(tags).findByText('Week 2')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Remove tag High yield' }))
+    expect(api.editTags).toHaveBeenLastCalledWith([2000], [], ['High_yield'])
+    await waitFor(() => expect(within(tags).queryByText('High yield')).not.toBeInTheDocument())
+  })
+
+  test('Edit in Anki opens every note in the row', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={ANATOMY} />)
+    await user.click(await screen.findByRole('button', { name: /Roots of the brachial plexus/ }))
+    await user.click(screen.getByRole('button', { name: 'Edit in Anki' }))
+    expect(api.openBrowser).toHaveBeenCalledWith([4000, 4001])
+  })
+})
+
+describe('row labels', () => {
+  test.each([
+    ['sample:1', 'Picture · 12 labels'],
+    ['sample:2', 'Asked both ways'],
+    ['sample:3', 'Fill in the blank · 3 blanks'],
+    ['sample:4', 'Question and answer · 2 copies'],
+  ])('%s reads as %s', (key, label) => {
+    expect(groupKindLabel(sampleGroup(key))).toBe(label)
+  })
+
+  test('a picture without a header is named by its labels', () => {
+    const picture = { ...sampleGroup('sample:1'), question: '' }
+    expect(groupTitle(picture)).toBe('Picture: Trapezius, Latissimus dorsi')
+    expect(groupTitle({ ...picture, answer: '' })).toBe('Picture')
+  })
+
+  test('the status chip names the one thing worth knowing', () => {
+    expect(groupStatus(sampleGroup('sample:5'))).toEqual({ label: 'Off', tone: 'suspended' })
+    expect(groupStatus(sampleGroup('sample:2'))).toEqual({ label: '2 due', tone: 'due' })
+    expect(groupStatus(sampleGroup('sample:7'))).toEqual({ label: 'New', tone: 'new' })
+    expect(
+      groupStatus({
+        ...sampleGroup('sample:7'),
+        cardIds: [1, 2],
+        states: { new: 1, suspended: 1 },
+      }),
+    ).toEqual({ label: '1 off', tone: 'suspended' })
+  })
+
+  test.each([
+    ['front-back', 1, 'A front and a back'],
+    ['both-ways', 2, 'A front and a back, asked both ways'],
+    ['many-ways', 10, 'One note asked 10 ways'],
+    ['cloze', 3, 'One text with 3 blanks, a card for each'],
+    ['cloze', 1, 'One text with one blank'],
+    ['picture', 12, 'One picture with 12 labels, a card for each'],
+    ['picture', 1, 'One picture, one label'],
+  ] as const)('a %s of %i reads "%s"', (shape, cards, label) => {
+    expect(shapeLabel(shape, cards)).toBe(label)
+  })
+
+  test('sections keep Python order and split on each new deck', () => {
+    const [a, b] = [sampleGroup('sample:1'), sampleGroup('sample:7')]
+    expect(sectionsOf([a, a, b, a]).map((section) => section.groups.length)).toEqual([2, 1, 1])
+  })
+})
+
+describe('how a deck is filed', () => {
+  const PHARMACOLOGY: Place = { by: 'deck', deckId: 50 }
+  const picker = () => screen.findByRole('combobox', { name: 'Folders by' })
+  const folderNames = async () => {
+    await screen.findByRole('list', { name: 'Folders' })
+    return screen
+      .getAllByRole('button', { name: /^Open / })
+      .map((button) => button.getAttribute('aria-label')?.replace('Open ', ''))
+  }
+  const saved = () => screen.getByTestId('folder-by').textContent
+
+  test('a flat deck opens filed the way that fits it best, and says why', async () => {
+    const api = spyApi()
+    render(<Harness api={api} place={PHARMACOLOGY} />)
+    expect(await folderNames()).toEqual([
+      'Beta blockers',
+      'ACE inhibitors',
+      'Loop diuretics',
+      'Other',
+    ])
+    const select = await picker()
+    expect(select).toHaveValue('topic')
+    expect(select).toHaveAccessibleDescription('3 folders hold 32 of 36 cards.')
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([
+      'Date added · 3 folders',
+      'Card type · 2 folders',
+      'Topics · 3 folders · best fit',
+      'One list',
+    ])
+    expect(api.groupings).toHaveBeenCalledWith(50, false)
+    // Nothing was chosen, so nothing is remembered: the deck follows its best fit.
+    expect(saved()).toBe('{}')
+  })
+
+  test('opening one of its folders lists that folder’s cards and shows the way back', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={PHARMACOLOGY} />)
+    await user.click(await open('Loop diuretics'))
+    await expectCount('2 results · 14 cards')
+    expect(api.searchCards).toHaveBeenLastCalledWith({
+      text: '',
+      state: 'all',
+      kind: 'all',
+      deckId: 50,
+      tag: null,
+      scope: { kind: 'group', deckId: 50, grouping: 'topic', path: ['Loop diuretics'] },
+      limit: 50,
+    })
+    const trail = within(screen.getByRole('navigation', { name: 'Folders' }))
+    expect(trail.getByText('Loop diuretics')).toHaveAttribute('class', 'ls-crumb-current')
+    await user.click(trail.getByRole('button', { name: 'Pharmacology' }))
+    expect(await open('Beta blockers')).toBeInTheDocument()
+  })
+
+  test('the cards with no folder are still one click away', async () => {
+    const user = userEvent.setup()
+    render(<Harness api={spyApi()} place={PHARMACOLOGY} />)
+    await user.click(await open('Other'))
+    await expectCount('1 result · 4 cards')
+  })
+
+  test('a folder’s switch turns its cards off', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={PHARMACOLOGY} />)
+    const toggle = await screen.findByRole('switch', { name: 'Beta blockers' })
+    expect(toggle).toBeChecked()
+    await user.click(toggle)
+    expect(api.switchFolder).toHaveBeenCalledWith(50, 'topic', ['Beta blockers'], false)
+    expect(await screen.findByText('Beta blockers is off: 11 cards turned off.')).toBeVisible()
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Beta blockers' })).not.toBeChecked(),
+    )
+  })
+
+  test('choosing another way refiles the deck and is remembered for it', async () => {
+    const user = userEvent.setup()
+    render(<Harness api={spyApi()} place={PHARMACOLOGY} />)
+    await user.selectOptions(await picker(), 'added')
+    expect(await open('Sep 8, 2025')).toBeInTheDocument()
+    expect(await folderNames()).toEqual(['Sep 8, 2025', 'Sep 10, 2025', 'Sep 15, 2025'])
+    expect(await picker()).toHaveAccessibleDescription('3 folders hold every card.')
+    expect(saved()).toBe('{"50":"added"}')
+
+    // Choosing the best fit again forgets the choice.
+    await user.selectOptions(await picker(), 'topic')
+    expect(await open('Beta blockers')).toBeInTheDocument()
+    expect(saved()).toBe('{}')
+  })
+
+  test('one list shows the cards with no folders', async () => {
+    const user = userEvent.setup()
+    render(<Harness api={spyApi()} place={PHARMACOLOGY} />)
+    await user.selectOptions(await picker(), 'none')
+    await expectCount('6 results · 36 cards')
+    expect(screen.queryByRole('list', { name: 'Folders' })).not.toBeInTheDocument()
+    expect(saved()).toBe('{"50":"none"}')
+  })
+
+  test('a deck with subdecks opens on them, and offers its other ways', async () => {
+    const user = userEvent.setup()
+    render(<Harness api={spyApi()} place={ANATOMY} />)
+    expect(await open('MSK/I')).toBeInTheDocument()
+    const select = await picker()
+    expect(select).toHaveValue('subdeck')
+    expect(select).toHaveAccessibleDescription(
+      '4 folders hold every card. Its tags make the same folders.',
+    )
+    // The picker is the deck's own, so the collection-wide one steps aside.
+    expect(screen.queryByRole('radio', { name: 'Tag' })).not.toBeInTheDocument()
+
+    await user.selectOptions(select, 'tag:anatomy')
+    expect(await folderNames()).toEqual(['Back', 'Upper limb', 'No tag here'])
+    expect(saved()).toBe('{"10":"tag:anatomy"}')
+  })
+
+  test('the choice holds on the way down through subdecks', async () => {
+    const user = userEvent.setup()
+    render(<Harness api={spyApi()} place={ANATOMY} />)
+    await user.click(await open('MSK/I'))
+    await user.click(await open('Anatomy - cadaver (USUHS)'))
+    expect(await picker()).toHaveValue('subdeck')
+    // Choosing from inside a subdeck refiles the whole deck from its top.
+    await user.selectOptions(await picker(), 'topic')
+    expect(await folderNames()).toEqual(['Back', 'Trapezius', 'Brachial plexus', 'Other'])
+    const trail = within(screen.getByRole('navigation', { name: 'Folders' }))
+    expect(trail.getByText('USU Official Anatomy Deck')).toHaveAttribute(
+      'class',
+      'ls-crumb-current',
+    )
+  })
+
+  test('a remembered choice is used instead of the best fit', async () => {
+    render(<Harness api={spyApi()} place={ANATOMY} folderBy={{ '10': 'tag:anatomy' }} />)
+    expect(await folderNames()).toEqual(['Back', 'Upper limb', 'No tag here'])
+    expect(await picker()).toHaveValue('tag:anatomy')
+  })
+
+  test('a remembered choice the deck no longer offers gives way to the best fit', async () => {
+    render(<Harness api={spyApi()} place={PHARMACOLOGY} folderBy={{ '50': 'tag:gone' }} />)
+    expect(await open('Beta blockers')).toBeInTheDocument()
+    expect(await picker()).toHaveValue('topic')
+  })
+
+  test('a saved folder of a way the deck no longer offers opens the deck instead', async () => {
+    const gone: Place = { by: 'group', deckId: 50, grouping: 'tag:gone', path: ['Old'] }
+    render(<Harness api={spyApi()} place={gone} />)
+    expect(await open('Beta blockers')).toBeInTheDocument()
+  })
+
+  test('a small deck with nothing to file by is one list, with topics on offer', async () => {
+    render(<Harness api={spyApi()} place={{ by: 'deck', deckId: 30 }} />)
+    await expectCount('3 results · 3 cards')
+    const select = await picker()
+    expect(select).toHaveValue('none')
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Topics · 2 folders', 'One list · best fit'])
+    expect(screen.queryByRole('list', { name: 'Folders' })).not.toBeInTheDocument()
+  })
+
+  test('a deck with one way to file it shows no picker', async () => {
+    render(<Harness api={spyApi()} place={{ by: 'deck', deckId: 40 }} />)
+    expect(await open('Vowels')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('status', { name: 'Loading folders' })).toBeNull(),
+    )
+    expect(screen.queryByRole('combobox', { name: 'Folders by' })).not.toBeInTheDocument()
+  })
+
+  test('weeks are asked for only when the student is at USU', async () => {
+    const api = spyApi()
+    render(<Harness api={api} place={PHARMACOLOGY} usu />)
+    await picker()
+    expect(api.groupings).toHaveBeenCalledWith(50, true)
+  })
+
+  test('a failure to read the deck’s ways still shows its cards, and can be retried', async () => {
+    const user = userEvent.setup()
+    const groupings = vi
+      .fn<Api['groupings']>()
+      .mockRejectedValueOnce(new Error('Anki is busy.'))
+      .mockImplementation((deckId, weeks) => spyApi().groupings(deckId, weeks))
+    render(<Harness api={spyApi(sampleData(), { groupings })} place={PHARMACOLOGY} />)
+    expect(await screen.findByText('Anki is busy.')).toBeVisible()
+    await expectCount('6 results · 36 cards')
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await open('Beta blockers')).toBeInTheDocument()
   })
 })

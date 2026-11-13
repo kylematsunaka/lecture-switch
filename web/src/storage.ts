@@ -1,27 +1,105 @@
 /**
- * Choices worth keeping between visits: the open tab, the last search, how the
- * student adds cards. Stored under a versioned key and checked against the set
- * of valid values on load, so a stale or hand-edited value can't break a screen.
+ * Choices worth keeping between visits: the open tab and folder, the last
+ * search, how the student adds cards. Stored under a versioned key and checked
+ * against the set of valid values on load, so a stale or hand-edited value
+ * can't break a screen.
  */
 
-import { CARD_KINDS, CARD_STATES, type CardKind, type CardStateFilter } from './types'
+import {
+  CARD_KINDS,
+  CARD_STATES,
+  GROUP_KINDS,
+  PICTURE_SIDES,
+  PROBLEM_REASONS,
+  type CardKind,
+  type CardStateFilter,
+  type GroupKindFilter,
+  type PictureSide,
+  type ProblemReason,
+} from './types'
 
 export const STORAGE_KEY = 'lecture-switch:prefs:v1'
-export const TABS = ['study', 'cards', 'add'] as const
+export const TABS = ['decks', 'cards', 'add'] as const
 export type Tab = (typeof TABS)[number]
+export const DECK_VIEWS = ['grid', 'list'] as const
+export type DeckView = (typeof DECK_VIEWS)[number]
+export const MAX_RECENT_DECKS = 3
+/** The ways the Cards tab files cards into folders. */
+export const BROWSE_BY = ['week', 'deck', 'tag'] as const
+export type BrowseBy = (typeof BROWSE_BY)[number]
+
+/**
+ * The folder open on the Cards tab. Each kind's null fields mean "the top":
+ * every deck, every tag, every week. "cleanup" is the folder of broken cards
+ * and extra copies.
+ */
+export type Place =
+  | { by: 'deck'; deckId: number | null }
+  | { by: 'tag'; tag: string | null }
+  | {
+      by: 'week'
+      pack: string | null
+      week: number | null
+      sessionId: string | null
+      outside: boolean
+    }
+  | { by: 'cleanup'; reason: ProblemReason | null }
+  /** A folder of one top-level deck under one grouping; an empty path is the deck itself. */
+  | { by: 'group'; deckId: number; grouping: string; path: string[] }
+
+export const MAX_GROUPING_CHARS = 300
+export const MAX_PATH_PARTS = 8
+export const MAX_PART_CHARS = 200
+export const MAX_FOLDER_CHOICES = 200
+
+export const TOP_PLACES: Record<BrowseBy, Place> = {
+  week: { by: 'week', pack: null, week: null, sessionId: null, outside: false },
+  deck: { by: 'deck', deckId: null },
+  tag: { by: 'tag', tag: null },
+}
+
+export const isTop = (place: Place): boolean =>
+  (place.by === 'deck' && place.deckId === null) ||
+  (place.by === 'tag' && place.tag === null) ||
+  (place.by === 'week' && place.pack === null)
 
 export interface Prefs {
   tab: Tab
-  search: { text: string; state: CardStateFilter; deckId: number | null }
+  /** The folder open on the Decks tab, or null for the top level. */
+  folderId: number | null
+  deckView: DeckView
+  search: { text: string; state: CardStateFilter; kind: GroupKindFilter }
+  /** The folder open on the Cards tab. */
+  place: Place
+  /**
+   * How each top-level deck is filed, by deck id: a grouping the student chose.
+   * A deck left out is filed the way that fits it best.
+   */
+  folderBy: Record<string, string>
+  /** The student is at USU: show weeks and labs from curriculum packs. */
+  usu: boolean
+  /** Turn off broken cards and extra copies without asking. */
+  autoClean: boolean
   addKind: CardKind
   addDeckId: number | null
+  /** Decks cards were last added to, newest first. */
+  recentDecks: number[]
+  pictureSide: PictureSide
 }
 
 export const DEFAULT_PREFS: Prefs = {
-  tab: 'study',
-  search: { text: '', state: 'all', deckId: null },
+  tab: 'decks',
+  folderId: null,
+  deckView: 'grid',
+  search: { text: '', state: 'all', kind: 'all' },
+  place: TOP_PLACES.deck,
+  folderBy: {},
+  usu: false,
+  autoClean: true,
   addKind: 'basic',
   addDeckId: null,
+  recentDecks: [],
+  pictureSide: 'front',
 }
 
 /** The subset of Storage the app uses, so tests can hand in a fake. */
@@ -30,24 +108,105 @@ export type PrefsStore = Pick<Storage, 'getItem' | 'setItem'>
 const isOneOf = <T extends string>(options: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (options as readonly string[]).includes(value)
 
-const deckIdOrNull = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
+const isDeckId = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0
+
+const deckIdOrNull = (value: unknown): number | null => (isDeckId(value) ? value : null)
+
+const textOrNull = (value: unknown, maxChars: number): string | null =>
+  typeof value === 'string' && value !== '' && value.length <= maxChars ? value : null
+
+/** A stored place, checked field by field; anything odd falls back to every deck. */
+export function normalizePlace(raw: unknown, legacyDeckId: number | null = null): Place {
+  if (typeof raw !== 'object' || raw === null) return { by: 'deck', deckId: legacyDeckId }
+  const record = raw as Record<string, unknown>
+  if (record.by === 'tag') return { by: 'tag', tag: textOrNull(record.tag, 100) }
+  if (record.by === 'cleanup') {
+    return { by: 'cleanup', reason: isOneOf(PROBLEM_REASONS, record.reason) ? record.reason : null }
+  }
+  if (record.by === 'group') {
+    const grouping = textOrNull(record.grouping, MAX_GROUPING_CHARS)
+    if (!isDeckId(record.deckId) || grouping === null) return { by: 'deck', deckId: legacyDeckId }
+    const parts = Array.isArray(record.path) ? record.path : []
+    const valid =
+      parts.length <= MAX_PATH_PARTS &&
+      parts.every((part) => textOrNull(part, MAX_PART_CHARS) !== null)
+    // A path that doesn't check out opens the deck instead of a folder that isn't there.
+    return { by: 'group', deckId: record.deckId, grouping, path: valid ? (parts as string[]) : [] }
+  }
+  if (record.by === 'week') {
+    const pack = textOrNull(record.pack, 40)
+    const week =
+      typeof record.week === 'number' && Number.isInteger(record.week) && record.week > 0
+        ? record.week
+        : null
+    const outside = pack !== null && record.outside === true
+    return {
+      by: 'week',
+      pack,
+      week: pack === null || outside ? null : week,
+      sessionId:
+        pack === null || outside || week === null ? null : textOrNull(record.sessionId, 200),
+      outside,
+    }
+  }
+  return { by: 'deck', deckId: record.by === 'deck' ? deckIdOrNull(record.deckId) : legacyDeckId }
+}
+
+/** Stored grouping choices, keeping only "<deck id>": "<grouping>" pairs that check out. */
+export function normalizeFolderBy(raw: unknown): Record<string, string> {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {}
+  const kept: Record<string, string> = {}
+  for (const [key, value] of Object.entries(raw).slice(0, MAX_FOLDER_CHOICES)) {
+    if (/^[1-9]\d{0,15}$/.test(key) && textOrNull(value, MAX_GROUPING_CHARS) !== null) {
+      kept[key] = value as string
+    }
+  }
+  return kept
+}
+
+/** The choices with one deck's set, or cleared when `grouping` is null (back to the best fit). */
+export function withFolderChoice(
+  choices: Readonly<Record<string, string>>,
+  deckId: number,
+  grouping: string | null,
+): Record<string, string> {
+  const key = String(deckId)
+  const rest = Object.fromEntries(Object.entries(choices).filter(([each]) => each !== key))
+  return grouping === null ? rest : { ...rest, [key]: grouping }
+}
+
+/** The newest choice first, no repeats, at most MAX_RECENT_DECKS. */
+export function rememberDeck(recent: readonly number[], deckId: number): number[] {
+  return [deckId, ...recent.filter((id) => id !== deckId)].slice(0, MAX_RECENT_DECKS)
+}
 
 export function normalizePrefs(raw: unknown): Prefs {
-  if (typeof raw !== 'object' || raw === null) return DEFAULT_PREFS
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return DEFAULT_PREFS
   const record = raw as Record<string, unknown>
   const search = (
     typeof record.search === 'object' && record.search !== null ? record.search : {}
   ) as Record<string, unknown>
+  const recent = Array.isArray(record.recentDecks) ? record.recentDecks.filter(isDeckId) : []
   return {
-    tab: isOneOf(TABS, record.tab) ? record.tab : DEFAULT_PREFS.tab,
+    // "study" was the first tab before Decks replaced it.
+    tab: record.tab === 'study' ? 'decks' : isOneOf(TABS, record.tab) ? record.tab : 'decks',
+    folderId: deckIdOrNull(record.folderId),
+    deckView: isOneOf(DECK_VIEWS, record.deckView) ? record.deckView : DEFAULT_PREFS.deckView,
     search: {
       text: typeof search.text === 'string' ? search.text.slice(0, 200) : '',
       state: isOneOf(CARD_STATES, search.state) ? search.state : 'all',
-      deckId: deckIdOrNull(search.deckId),
+      kind: isOneOf(GROUP_KINDS, search.kind) ? search.kind : 'all',
     },
+    // Before folders, the search kept its own deck filter.
+    place: normalizePlace(record.place, deckIdOrNull(search.deckId)),
+    folderBy: normalizeFolderBy(record.folderBy),
+    usu: record.usu === true,
+    autoClean: record.autoClean !== false,
     addKind: isOneOf(CARD_KINDS, record.addKind) ? record.addKind : DEFAULT_PREFS.addKind,
     addDeckId: deckIdOrNull(record.addDeckId),
+    recentDecks: [...new Set(recent)].slice(0, MAX_RECENT_DECKS),
+    pictureSide: isOneOf(PICTURE_SIDES, record.pictureSide) ? record.pictureSide : 'front',
   }
 }
 

@@ -54,15 +54,28 @@ Brain writes the skeleton with `scripts/anki-pack/anki-pack.mjs`.
 | `sessions[].available` | `YYYY-MM-DD`, inside the module's dates: the day the session counts as taught |
 | `sessions[].notes` | list, empty until the curator maps the session |
 | `sessions[].notes[].guid` | the note's Anki GUID: 1–64 characters, no spaces or control characters, listed once per session |
+| `sessions[].notes[].cards` | optional. Template numbers (0 is the note's first card), 0–499, each once: only those cards belong to the session. Left out, every card of the note does |
+| `outside` | optional list, same shape as `notes`: cards the curator checked that no session names. The add-on shows them as "Not in the objectives" and can turn them off. A card listed nowhere is left alone |
 
 The same GUID may appear in several sessions. A note taught in two lectures
 stays on while either lecture is on.
+
+A picture note with one card per label usually spans lessons, so its entries
+carry `cards`: `{ "guid": "f%Kx2>bQ9a", "cards": [0, 3] }`.
 
 ## What a pack never contains
 
 Lecture objectives, slide text, transcripts or card content. A pack goes to
 classmates, and those are the school's text. Session titles and dates are
 schedule facts, and GUIDs point at notes a student already has.
+
+## Who fills a pack
+
+`scripts/build_lab_pack.py` fills the lab sessions of a module by rule: it
+matches each card's answer against the structure names the lab objectives list
+(`src/lecture_switch/matching.py`). It runs on the curator's machine. The
+objectives are read there and never written into the pack: the pack keeps only
+which cards matched.
 
 ## Compatibility
 

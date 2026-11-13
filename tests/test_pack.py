@@ -86,6 +86,17 @@ class TestValidPacks:
         session(raw)["notes"][0]["fingerprint"] = "later"
         assert parse_pack(raw).sessions[0].notes[0] == NoteRef("AbC123+/xy")
 
+    def test_a_note_can_be_narrowed_to_some_of_its_cards(self) -> None:
+        raw = valid_pack()
+        session(raw)["notes"][0]["cards"] = [3, 0]
+        assert parse_pack(raw).sessions[0].notes[0] == NoteRef("AbC123+/xy", cards=(0, 3))
+
+    def test_outside_lists_checked_cards_no_session_names(self) -> None:
+        raw = valid_pack()
+        raw["outside"] = [{"guid": "Other#9", "cards": [2]}, {"guid": "Whole#1"}]
+        assert parse_pack(raw).outside == (NoteRef("Other#9", cards=(2,)), NoteRef("Whole#1"))
+        assert parse_pack(valid_pack()).outside == ()
+
     def test_session_and_week_boundaries_on_the_module_dates_are_inside(self) -> None:
         raw = valid_pack()
         session(raw)["available"] = "2026-12-11"
@@ -158,6 +169,14 @@ INVALID = [
     ("guid long", set_path("sessions", 0, "notes", 0, "guid", value="g" * 65), "Anki GUID"),
     ("guid empty", set_path("sessions", 0, "notes", 0, "guid", value=""), "Anki GUID"),
     ("guid repeated", repeat_first_guid, "listed twice in this session"),
+    ("cards empty", set_path("sessions", 0, "notes", 0, "cards", value=[]), '"cards" must list'),
+    ("cards repeated", set_path("sessions", 0, "notes", 0, "cards", value=[1, 1]), '"cards"'),
+    ("cards negative", set_path("sessions", 0, "notes", 0, "cards", value=[-1]), '"cards"'),
+    ("cards too high", set_path("sessions", 0, "notes", 0, "cards", value=[500]), '"cards"'),
+    ("cards as text", set_path("sessions", 0, "notes", 0, "cards", value="0"), '"cards"'),
+    ("cards as bool", set_path("sessions", 0, "notes", 0, "cards", value=[True]), '"cards"'),
+    ("outside not a list", set_path("outside", value={}), '"outside" must be a list'),
+    ("outside bad guid", set_path("outside", value=[{"guid": "a b"}]), "Anki GUID"),
 ]
 
 

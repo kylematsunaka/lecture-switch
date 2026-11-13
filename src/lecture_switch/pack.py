@@ -26,6 +26,15 @@ MAX_PACK_BYTES = 20 * 1024 * 1024
 MAX_GUID_LENGTH = 64
 # Enough to show a curator the shape of the damage without flooding the dialog.
 MAX_PROBLEMS = 50
+# Anki allows up to 500 cards per note.
+MAX_CARD_ORDINAL = 499
+
+
+class _Invalid:
+    """Marks a value that was present but wrong, where None already means "absent"."""
+
+
+_INVALID = _Invalid()
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -40,9 +49,15 @@ class PackError(ValueError):
 
 @dataclass(frozen=True)
 class NoteRef:
-    """One note a session switches on, identified by its Anki GUID."""
+    """One note a session switches on, identified by its Anki GUID.
+
+    `cards` narrows it to some of the note's cards by template number (0 is
+    the first card); None means every card. A picture with fifteen labels can
+    then sit in a lesson for the three labels that lesson names.
+    """
 
     guid: str
+    cards: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +93,8 @@ class Pack:
     module: ModuleInfo
     weeks: tuple[Week, ...]
     sessions: tuple[Session, ...]
+    # Cards the curator checked that no session names: "not in the objectives".
+    outside: tuple[NoteRef, ...] = ()
 
 
 class _Problems:
@@ -122,12 +139,23 @@ def parse_pack(raw: object) -> Pack:
     module = _parse_module(raw.get("module"), problems)
     weeks, declared_weeks = _parse_weeks(raw.get("weeks"), module, problems)
     sessions = _parse_sessions(raw.get("sessions"), module, declared_weeks, problems)
+    outside = (
+        _parse_notes(raw["outside"], '"outside"', problems, what="outside")
+        if "outside" in raw
+        else ()
+    )
     if problems.items:
         raise PackError(problems.items)
     # R12 invariant, not input validation: a module that failed to parse has
     # always recorded a problem above.
     assert module is not None, "module failed to parse without a problem"  # noqa: S101
-    return Pack(version=SUPPORTED_VERSION, module=module, weeks=weeks, sessions=sessions)
+    return Pack(
+        version=SUPPORTED_VERSION,
+        module=module,
+        weeks=weeks,
+        sessions=sessions,
+        outside=outside or (),
+    )
 
 
 def _check_header(raw: dict[str, Any], problems: _Problems) -> None:
@@ -268,14 +296,16 @@ def _parse_session(
     return Session(session_id, week, number, order, title, kind, available, notes)
 
 
-def _parse_notes(value: object, where: str, problems: _Problems) -> tuple[NoteRef, ...] | None:
+def _parse_notes(
+    value: object, where: str, problems: _Problems, *, what: str = "notes"
+) -> tuple[NoteRef, ...] | None:
     if not isinstance(value, list):
-        problems.add(f'{where}: "notes" must be a list (empty until mapped), got {_show(value)}')
+        problems.add(f'{where}: "{what}" must be a list (empty until mapped), got {_show(value)}')
         return None
     refs: list[NoteRef] = []
     seen: set[str] = set()
     for index, item in enumerate(value):
-        entry_where = f"{where} notes[{index}]"
+        entry_where = f"{where} {what}[{index}]"
         entry = _object(item, entry_where, problems)
         if entry is None:
             continue
@@ -284,11 +314,36 @@ def _parse_notes(value: object, where: str, problems: _Problems) -> tuple[NoteRe
             problems.add(f'{entry_where}: "guid" must be an Anki GUID, got {_show(guid)}')
             continue
         if guid in seen:
-            problems.add(f'{entry_where}: guid "{guid}" is listed twice in this session')
+            scope = "session" if what == "notes" else "list"
+            problems.add(f'{entry_where}: guid "{guid}" is listed twice in this {scope}')
+            continue
+        cards = _parse_cards(entry, entry_where, problems)
+        if isinstance(cards, _Invalid):
             continue
         seen.add(guid)
-        refs.append(NoteRef(guid=guid))
+        refs.append(NoteRef(guid=guid, cards=cards))
     return tuple(refs)
+
+
+def _parse_cards(
+    entry: dict[str, Any], where: str, problems: _Problems
+) -> tuple[int, ...] | _Invalid | None:
+    """The optional "cards" of a note: template numbers, each once. Absent means all."""
+    if "cards" not in entry:
+        return None
+    value = entry["cards"]
+    if (
+        not isinstance(value, list)
+        or not value
+        or not all(_is_int(card) and 0 <= card <= MAX_CARD_ORDINAL for card in value)
+        or len(set(value)) != len(value)
+    ):
+        problems.add(
+            f'{where}: "cards" must list template numbers 0 to {MAX_CARD_ORDINAL}, '
+            f"each once, got {_show(value)}"
+        )
+        return _INVALID
+    return tuple(sorted(value))
 
 
 def _object(value: object, where: str, problems: _Problems) -> dict[str, Any] | None:

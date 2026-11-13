@@ -24,9 +24,9 @@ from anki.decks import DeckId
 from aqt import gui_hooks, mw
 from aqt.deckbrowser import DeckBrowser, DeckBrowserBottomBar
 from aqt.deckoptions import display_options_for_deck_id
-from aqt.operations import CollectionOp
+from aqt.operations import CollectionOp, QueryOp
 from aqt.qt import QAction
-from aqt.utils import tooltip
+from aqt.utils import getFile, tooltip
 from aqt.webview import WebContent
 
 from . import bridge
@@ -37,6 +37,8 @@ APP_JS = "app.js"
 APP_CSS = "app.css"
 ROOT_ID = "lecture-switch-root"
 REPLACE_HOME = "replace_home"
+# Anki keeps an add-on's user_files folder across updates.
+PACK_FOLDER = ADDON_FOLDER / "user_files" / "packs"
 
 
 def register() -> None:
@@ -44,6 +46,7 @@ def register() -> None:
     if mw is None:
         return
     home = HomeScreen(addon_name=__name__.split(".")[0])
+    bridge.configure(PACK_FOLDER)
     mw.addonManager.setWebExports(__name__, r"web/.+\.(js|css)$")
     gui_hooks.webview_will_set_content.append(home.on_will_set_content)
     gui_hooks.webview_did_receive_js_message.append(home.on_js_message)
@@ -120,8 +123,14 @@ class HomeScreen:
             return True, bridge.failure(error)
         if mw.col is None:
             return True, {"ok": False, "code": "closed", "error": "The collection is closed."}
+        if request.type in bridge.SLOW_TYPES:
+            self.start_query(request)
+            return True, {"ok": True, "pending": True}
         if request.type in bridge.SYNC_TYPES:
             return True, self.run_sync(mw.col, request)
+        if request.type == "importPack":
+            mw.progress.single_shot(0, lambda: self.import_pack(request.id))
+            return True, {"ok": True, "pending": True}
         if request.type in bridge.OP_TYPES:
             self.start_op(request)
             return True, {"ok": True, "pending": True}
@@ -139,6 +148,40 @@ class HomeScreen:
             # Anki's console rather than leave it hanging.
             traceback.print_exc()
             return bridge.failure(error)
+
+    def start_query(self, request: bridge.Request) -> None:
+        """A read that scans the collection: run off the main thread, answered when done."""
+
+        def on_failure(error: Exception) -> None:
+            if not isinstance(error, bridge.EXPECTED_ERRORS):
+                traceback.print_exception(error)
+            self.reply(request.id, bridge.failure(error))
+
+        QueryOp(
+            parent=mw,
+            op=lambda col: bridge.run_sync(col, request),
+            success=lambda data: self.reply(request.id, bridge.success(data)),
+        ).failure(on_failure).run_in_background()
+
+    def import_pack(self, request_id: int) -> None:
+        """Let the student pick a pack file, then check it and keep a copy."""
+        # The key makes Anki remember the folder the last pack came from.
+        chosen = getFile(
+            mw,
+            "Add a curriculum pack",
+            None,
+            filter="Curriculum pack (*.json)",
+            key="lectureSwitchPack",
+        )
+        if not chosen or mw.col is None:
+            self.reply(request_id, {"ok": False, "code": "cancelled", "error": "No file chosen."})
+            return
+        try:
+            data = bridge.install_pack(mw.col, Path(str(chosen)))
+        except (*bridge.EXPECTED_ERRORS, OSError) as error:
+            self.reply(request_id, bridge.failure(error))
+            return
+        self.reply(request_id, bridge.success(data))
 
     def start_op(self, request: bridge.Request) -> None:
         payload: dict[str, Any] = {}
@@ -174,8 +217,8 @@ class HomeScreen:
             deck_id = self.existing_deck(bridge.int_arg(args, "deckId", minimum=1))
             return lambda: self.study(deck_id)
         if request.type == "openBrowser":
-            note_id = bridge.int_arg(args, "noteId", minimum=1)
-            search = (SearchNode(nid=note_id),)
+            note_ids = bridge.int_list_arg(args, "noteIds", maximum=bridge.MAX_BROWSER_NOTES)
+            search = (SearchNode(parsable_text="nid:" + ",".join(map(str, note_ids))),)
             return lambda: aqt.dialogs.open("Browser", mw, search=search)
         if request.type == "openDeckOptions":
             deck_id = self.existing_deck(bridge.int_arg(args, "deckId", minimum=1))

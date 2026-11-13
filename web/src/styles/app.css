@@ -758,6 +758,862 @@ body.ls-page {
   }
 }
 
+/* ── Shared bits ── */
+
+.ls-app .ls-visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ls-app .ls-segment span {
+  gap: 8px;
+}
+
+.ls-app .ls-h3 {
+  margin: 0 0 8px;
+  color: var(--color-text-secondary);
+  font: 600 var(--t-small) / 1.4 var(--font-sans);
+}
+
+.ls-app .ls-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-secondary);
+  font: 500 var(--t-micro) / 1.5 var(--font-mono);
+  white-space: nowrap;
+}
+
+.ls-app .ls-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: var(--radius-input);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.ls-app .ls-icon-button:hover {
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+}
+
+/* ── Decks tab ── */
+
+.ls-app .ls-today-row {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.ls-app .ls-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.ls-app .ls-breadcrumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  color: var(--color-text-secondary);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-breadcrumbs li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ls-app .ls-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: var(--radius-input);
+  color: var(--color-primary);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ls-app .ls-crumb:hover {
+  background: var(--color-primary-tint);
+}
+
+.ls-app .ls-crumb-current {
+  padding: 0 8px;
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.ls-app .ls-folder-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.ls-app .ls-folder-title .ls-tag {
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-folder-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+}
+
+.ls-app .ls-folder-numbers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ls-app .ls-folder-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.ls-app .ls-folder-controls .ls-actions {
+  margin-top: 0;
+}
+
+/* The deck switch: a switch with its state in words beside it. */
+.ls-app .ls-deck-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-secondary);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-switch-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--radius-input);
+  cursor: pointer;
+}
+
+.ls-app .ls-switch-button:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.ls-app .ls-switch-button[aria-checked='true'] .ls-switch-track {
+  background: var(--color-primary);
+}
+
+.ls-app .ls-switch-button[aria-checked='true'] .ls-switch-thumb {
+  transform: translateX(16px);
+}
+
+.ls-app .ls-deck-switch[data-state='mixed'] .ls-switch-track {
+  background: var(--primary-300);
+}
+
+.ls-app .ls-deck-switch[data-state='mixed'] .ls-switch-thumb {
+  transform: translateX(8px);
+}
+
+.ls-app .ls-switch-detail {
+  white-space: nowrap;
+}
+
+/* Grid view: folders and files as tiles. */
+.ls-app .ls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ls-app .ls-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 150px;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  transition: border-color var(--dur-micro) var(--ease-out);
+}
+
+.ls-app .ls-tile-folder:hover {
+  border-color: var(--primary-300);
+}
+
+.ls-app .ls-tile-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--color-text-secondary);
+}
+
+.ls-app .ls-tile-head > .ls-ico {
+  margin-top: 3px;
+}
+
+/* The whole folder tile opens it; the switch inside stays its own control. */
+.ls-app .ls-tile-open {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ls-app .ls-tile-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-card);
+}
+
+.ls-app .ls-tile-open:focus-visible {
+  outline: none !important;
+}
+
+.ls-app .ls-tile-open:focus-visible::after {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.ls-app .ls-tile-foot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  color: var(--color-text-secondary);
+}
+
+.ls-app .ls-item-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  color: var(--color-text);
+  font-weight: 600;
+  overflow-wrap: break-word;
+}
+
+.ls-app .ls-item-names {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ls-app .ls-item-sub {
+  color: var(--color-text-secondary);
+  font-size: var(--t-small);
+  font-weight: 400;
+}
+
+.ls-app .ls-tile-head > .ls-ico:last-child {
+  margin-left: auto;
+}
+
+.ls-app .ls-order {
+  color: var(--color-text-secondary);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-due-count {
+  color: var(--color-text);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-due-count .ls-num {
+  font-size: var(--t-h2);
+}
+
+.ls-app .ls-due-none {
+  color: var(--color-text-secondary);
+}
+
+.ls-app .ls-item-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ls-app .ls-off {
+  background: var(--color-surface-sunken);
+}
+
+.ls-app .ls-off .ls-item-name {
+  color: var(--color-text-secondary);
+}
+
+/* List view: one row per deck. */
+.ls-app .ls-deck-row {
+  gap: 8px;
+  padding: 4px 12px 4px 8px;
+}
+
+.ls-app .ls-row-switch {
+  flex: none;
+  min-width: 104px;
+}
+
+.ls-app .ls-row-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 6px 8px;
+  border-radius: var(--radius-input);
+  color: var(--color-text-secondary);
+  text-align: left;
+}
+
+.ls-app button.ls-row-open {
+  cursor: pointer;
+}
+
+.ls-app button.ls-row-open:hover {
+  background: var(--color-surface-sunken);
+}
+
+.ls-app .ls-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ls-app .ls-deck-list .ls-due-count {
+  flex: none;
+  min-width: 88px;
+  text-align: right;
+}
+
+/* ── Deck picker ── */
+
+.ls-app .ls-picker-box {
+  position: relative;
+}
+
+.ls-app .ls-picker-box .ls-input {
+  width: 100%;
+}
+
+.ls-app .ls-picker-list {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 320px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  background: var(--color-surface);
+  box-shadow: 0 8px 24px rgb(var(--color-shadow) / 0.12);
+}
+
+.ls-app .ls-picker-option {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-height: 44px;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.ls-app .ls-picker-option.ls-active {
+  background: var(--color-primary-tint);
+}
+
+.ls-app .ls-picker-option[aria-selected='true'] .ls-picker-leaf {
+  color: var(--color-primary);
+}
+
+.ls-app .ls-picker-parent {
+  color: var(--color-text-secondary);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-picker-leaf {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.ls-app .ls-picker-empty {
+  padding: 10px;
+  color: var(--color-text-secondary);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ls-app .ls-chip-button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border) !important;
+  border-radius: var(--radius-pill) !important;
+  background: var(--color-surface);
+  color: var(--color-text-body);
+  font-size: var(--t-small);
+  cursor: pointer;
+}
+
+.ls-app .ls-chip-button:hover {
+  border-color: var(--primary-300) !important;
+}
+
+.ls-app .ls-chip-button[aria-pressed='true'] {
+  border-color: var(--color-primary) !important;
+  background: var(--color-primary-tint);
+  color: var(--color-primary);
+}
+
+/* ── Picture box ── */
+
+.ls-app .ls-dropzone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 20px;
+  border: 1.5px dashed var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  transition: border-color var(--dur-micro) var(--ease-out);
+}
+
+.ls-app .ls-dropzone.ls-over {
+  border-color: var(--color-primary);
+  background: var(--color-primary-tint);
+}
+
+.ls-app .ls-picture {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ls-app .ls-picture-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.ls-app .ls-tool-group .ls-segment span {
+  padding: 0 12px;
+}
+
+.ls-app .ls-swatches {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ls-app .ls-swatch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+}
+
+.ls-app .ls-swatch input {
+  position: absolute;
+  opacity: 0;
+}
+
+.ls-app .ls-swatch span {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--color-surface);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--color-border);
+}
+
+.ls-app .ls-swatch input:checked + span {
+  box-shadow: 0 0 0 2px var(--color-text);
+}
+
+.ls-app .ls-swatch input:focus-visible + span {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 3px;
+}
+
+.ls-app .ls-picture-frame {
+  width: 100%;
+}
+
+.ls-app .ls-picture-stage {
+  position: relative;
+  max-width: 100%;
+}
+
+.ls-app .ls-picture-canvas {
+  display: block;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-input);
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.ls-app .ls-picture-canvas.ls-tool-move {
+  cursor: default;
+}
+
+.ls-app .ls-picture-canvas.ls-tool-text {
+  cursor: text;
+}
+
+.ls-app .ls-picture-text {
+  position: absolute;
+  min-width: 160px;
+  min-height: 36px;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 4px 16px rgb(var(--color-shadow) / 0.18);
+}
+
+.ls-app .ls-mark-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ls-app .ls-mark-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+}
+
+.ls-app .ls-mark-list li.ls-selected {
+  border-color: var(--color-primary);
+}
+
+.ls-app .ls-mark-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.ls-app .ls-mark-name {
+  min-height: 36px;
+  padding: 0 6px;
+  color: var(--color-text);
+  font-size: var(--t-small);
+  cursor: pointer;
+}
+
+.ls-app .ls-mark-list .ls-icon-button {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+
+.ls-app .ls-picture-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px 24px;
+  margin-top: 8px;
+}
+
+.ls-app .ls-picture-options > .ls-field {
+  flex: 1;
+  min-width: 220px;
+}
+
+/* ── Cards tab, grouped ── */
+
+.ls-app .ls-result-section {
+  margin-bottom: 20px;
+}
+
+.ls-app .ls-section-path {
+  font-weight: 400;
+}
+
+.ls-app .ls-section-leaf {
+  color: var(--color-text);
+}
+
+.ls-app .ls-thumb-empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-secondary);
+}
+
+.ls-app .ls-card-image {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  margin: 4px 0 12px;
+  border-radius: var(--radius-input);
+}
+
+.ls-app .ls-chip-due {
+  border-color: var(--primary-300);
+  color: var(--color-primary);
+}
+
+.ls-app .ls-field-inline .ls-picker {
+  min-width: 260px;
+}
+
+/* ── Cards tab: folders, clean-up, an opened card ── */
+
+.ls-app .ls-folder-section {
+  margin-bottom: 20px;
+}
+
+.ls-app .ls-folder-section > .ls-h3 {
+  margin-bottom: 8px;
+}
+
+.ls-app .ls-cleanup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-color: var(--color-warning);
+  background: var(--color-warning-tint);
+  color: var(--color-text);
+}
+
+.ls-app .ls-cleanup p {
+  margin: 0;
+}
+
+.ls-app .ls-cleanup .ls-hint {
+  flex-basis: 100%;
+}
+
+.ls-app .ls-card-shape {
+  margin: 0 0 12px;
+  color: var(--color-text);
+}
+
+.ls-app .ls-sides {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0 0 12px;
+}
+
+.ls-app .ls-sides dt {
+  color: var(--color-text-secondary);
+  font: 600 var(--t-small) / 1.6 var(--font-sans);
+}
+
+.ls-app .ls-sides dd {
+  margin: 0;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.ls-app .ls-card-lines {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-input);
+  list-style: none;
+}
+
+.ls-app .ls-card-lines li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 4px 0 12px;
+}
+
+.ls-app .ls-card-lines li + li {
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.ls-app .ls-line-label {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.ls-app .ls-card-lines .ls-off .ls-line-label {
+  color: var(--color-text-secondary);
+}
+
+.ls-app .ls-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.ls-app .ls-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-body);
+  font-size: var(--t-small);
+}
+
+/* A 44px target around a small close icon. */
+.ls-app .ls-tag-chip button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -6px -4px -6px 0;
+  border-radius: var(--radius-pill);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.ls-app .ls-tag-chip button:hover {
+  color: var(--color-text);
+}
+
+.ls-app .ls-tag-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.ls-app .ls-tag-form .ls-input {
+  flex: 1;
+  min-width: 180px;
+  max-width: 320px;
+}
+
+.ls-app .ls-tag-form .ls-label {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.ls-app .ls-bulk {
+  margin-bottom: 16px;
+}
+
+.ls-app .ls-bulk .ls-actions {
+  margin: 8px 0 12px;
+}
+
+.ls-app .ls-packs {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ls-app .ls-packs .ls-list {
+  align-self: stretch;
+}
+
+.ls-app .ls-pack-row {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* ── How a deck is filed ── */
+
+.ls-app .ls-folder-by {
+  max-width: 480px;
+}
+
+.ls-app .ls-folder-by select {
+  width: 100%;
+  /* A long tag name is cut with an ellipsis instead of widening the page. */
+  text-overflow: ellipsis;
+}
+
+.ls-app .ls-filing-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.ls-app .ls-filing-row {
+  list-style: none;
+}
+
 /* ── Narrow windows ── */
 
 @media (max-width: 640px) {
@@ -769,6 +1625,12 @@ body.ls-page {
     padding: 0 10px;
   }
 
+  /* Three tabs and Settings don't fit a phone-width window on one line. */
+  .ls-app .ls-header {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
   .ls-app .ls-row {
     flex-direction: column;
     align-items: flex-start;
@@ -776,6 +1638,28 @@ body.ls-page {
 
   .ls-app .ls-card-row {
     align-items: stretch;
+  }
+
+  .ls-app .ls-deck-row {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .ls-app .ls-row-switch {
+    min-width: 0;
+  }
+
+  .ls-app .ls-row-switch .ls-switch-detail,
+  .ls-app .ls-deck-list .ls-due-none {
+    display: none;
+  }
+
+  .ls-app .ls-deck-list .ls-due-count {
+    min-width: 0;
+  }
+
+  .ls-app .ls-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   }
 }
 

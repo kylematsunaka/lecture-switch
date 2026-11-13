@@ -1,6 +1,6 @@
 # Lecture Switch
 
-An Anki add-on that replaces Anki's deck list with a simpler home: Study, Cards
+An Anki add-on that replaces Anki's deck list with a simpler home: Decks, Cards
 and Add, with settings in their own menu. Next it gets lecture switches: a
 curator maps each lecture to the notes that teach it and publishes a curriculum
 pack, and a student switches lectures on as they're taught. "Lecture Switch" is
@@ -16,6 +16,19 @@ The plan is `/Users/kylematsunaka/test/plans/2026-11-10-med-curriculum-addon.md`
   - **Cards:** search, filter, open a card, suspend it or edit it in Anki.
   - **Add:** question-and-answer or fill-in-the-blank cards.
   - **Settings:** daily pace, the home-screen switch, and Anki's own options.
+- **Phase 2 (2026-11-11):** the home screen works like a file browser.
+  - **Decks:** decks are folders and subdecks are files, in a grid or a list. Each one shows what's due, and each lesson has an on/off switch that suspends or unsuspends its cards. Labels come from the deck's own names (module tag, lesson number, dissection code).
+  - **Add:** a searchable deck picker with recent decks. A picture box takes a dropped, pasted or chosen image, adds labels, arrows, boxes and text, and saves it with the card.
+  - **Cards:** one row per note, occlusion set or exact copy, under its lesson heading, filtered by state, type and deck.
+- **Phase 3 (2026-11-11):** Cards is a folder browser too, and the add-on cleans up after a deck.
+  - **Folders:** file cards by deck, by tag, or by week and lab (from a curriculum pack). Every folder has an on/off switch. Opening a row shows what it is (front and back, asked both ways, blanks, picture labels), each card inside with its own on/off, and its tags.
+  - **Tags:** add or remove a tag on one row or on every result of a search; switch a tag on or off.
+  - **Clean-up:** finds cards with nothing on the front, fill-ins with no blank, missing pictures, empty backs and exact extra copies. It suspends and tags them (never deletes), automatically unless that's turned off in Settings. The USU anatomy deck has 6,044 cards with an empty front.
+  - **USU packs:** `scripts/build_lab_pack.py` sorts a module's anatomy cards into labs by rule, from the structure names the lab objectives list. The pack holds weeks, lab titles, dates and note GUIDs, never objective text. Settings › School adds a pack.
+- **Phase 4 (2026-11-11):** folders fit the deck instead of the other way round.
+  - **Detect:** for each top-level deck the add-on scores every way of filing it (its subdecks, each tag branch, a repeating field, the day cards were made, card type, topic, and weeks from a pack) on five counts: how many cards get a folder, whether each card has one home, balance, size, and readable names.
+  - **Pick:** the deck's own organization wins when it fits. A flat deck with no organization is filed by topic (words and phrases its notes share), by date if it has no words, or left as one list if it's small.
+  - **Change it:** "Folders by" on the Cards tab lists every way a deck offers, marks the best fit, and says why in one line. The choice is remembered per deck, and Settings › Folders shows them all. Every folder has a switch. Nothing moves in Anki.
 
 ## Try it in Anki
 
@@ -33,6 +46,20 @@ touches a real profile. To make it again (with Anki closed):
 ```
 
 In Anki, choose File › Switch Profile › Lecture Switch Test.
+
+To fill that profile with the decks a typical student keeps (with Anki closed;
+the collection is copied to `fixtures/private/backups/` first):
+
+```bash
+uv run python scripts/make_sample_decks.py \
+  --into "$HOME/Library/Application Support/Anki2/Lecture Switch Test/collection.anki2" \
+  --personal fixtures/private/personal/collection.anki2
+```
+
+It adds a shared boards deck filed by tags, self-made lecture decks, a deck
+with a repeating field, a few strays, a filtered deck, and three language
+decks with their review history. Each one opens a different way on the Cards
+tab. The card text is filler for testing, not for studying.
 
 After changing:
 
@@ -84,6 +111,23 @@ Packs come from Smooth Brain:
 node "<Smooth Brain>/scripts/anki-pack/anki-pack.mjs" --module msk2 --out fixtures/private/packs/msk2.json
 ```
 
+To fill a module's anatomy labs (the objectives are read on this machine and
+never written into the pack):
+
+```bash
+uv run python scripts/build_lab_pack.py \
+  --pack fixtures/private/packs/msk2.json \
+  --objectives "<Smooth Brain>/content/module-2-msk2/anatomy-review/objectives.json" \
+  --calendar "<Smooth Brain>/content/module-2-msk2/calendar.json" \
+  --collection fixtures/private/anatomy/collection.anki2 \
+  --deck "2 - MSK/I" \
+  --out fixtures/private/packs/msk2-labs.json
+```
+
+It prints where each subdeck landed and why. `--choose "SUBDECK=lab-07"`
+overrules one; `--replace` overwrites the output. In Anki, add the pack with
+Settings › School › I study at USU › Add a pack.
+
 AnKing isn't in the fixtures yet, because no export of it exists on this machine.
 
 ## Layout
@@ -93,10 +137,23 @@ AnKing isn't in the fixtures yet, because no export of it exists on this machine
 | `src/lecture_switch/` | the add-on folder Anki loads |
 | `src/lecture_switch/anki_entry.py` | Anki's side: the hooks, the menu, the actions that open Anki's windows |
 | `src/lecture_switch/bridge.py` | every message between the screen and Python, checked and answered |
-| `src/lecture_switch/home.py`, `cards.py`, `adding.py`, `pace.py` | what each tab reads and changes |
-| `src/lecture_switch/pack.py` | reads and validates curriculum packs |
+| `src/lecture_switch/home.py`, `decks.py`, `cards.py`, `adding.py`, `pace.py` | what each tab reads and changes |
+| `src/lecture_switch/detail.py` | what an opened row shows, and what each card of a note type asks |
+| `src/lecture_switch/tags.py`, `switching.py` | tag folders, tagging, and on/off for any set of cards |
+| `src/lecture_switch/health.py` | the clean-up: finds broken cards and extra copies, suspends and tags them |
+| `src/lecture_switch/grouping.py`, `fit.py`, `topics.py` | ways to file a deck into folders, which one fits, and topic folders for a deck with none |
+| `src/lecture_switch/pack.py`, `curriculum.py` | reads curriculum packs; installed packs as weeks and lessons with switches |
+| `src/lecture_switch/matching.py` | the curator's rules that sort cards into lessons by the names objectives list |
+| `src/lecture_switch/user_files/packs/` | packs a student added in Anki (not in git) |
 | `src/lecture_switch/web/` | the built screen (`npm run build`; not in git) |
 | `web/` | the screen's source: React, TypeScript, Vite; tokens from Smooth Brain |
+| `web/src/labels.ts`, `tree.ts` | deck-name labels and the folder tree |
+| `web/src/folders.ts` | the Cards tab's folders by deck, tag, week, clean-up reason, or a deck's own grouping |
+| `web/src/filing.ts`, `FolderBy.tsx` | what each way of filing is called and why it fits; the picker |
+| `web/src/screens/GroupRow.tsx` | one row of cards, and what it shows when opened |
+| `web/src/annotate.ts`, `draw.ts`, `picture.ts`, `PictureEditor.tsx` | the picture labeling tools |
 | `docs/pack-format.md` | the pack contract |
 | `scripts/build_fixtures.py`, `scripts/make_test_profile.py` | test fixtures and the Anki test profile |
+| `scripts/build_lab_pack.py` | fills a module's pack with its anatomy labs |
+| `scripts/make_sample_decks.py`, `sample_content.py` | fills the test profile with a typical student's decks |
 | `tests/` | pytest; `helpers.py` builds small test collections |

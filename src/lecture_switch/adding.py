@@ -1,13 +1,15 @@
-"""The Add tab: a card from two plain-text boxes, with the note type chosen for you.
+"""The Add tab: a card from two plain-text boxes and an optional picture.
 
 "Question and answer" uses the collection's Basic note type and "Fill in the
 blank" its Cloze type, so a student never meets the words "note type". Fields
-arrive as plain text and are escaped into HTML; formatting and media stay in
-Anki's full editor, one click away.
+arrive as plain text and are escaped into HTML. A picture arrives with its
+labels already drawn into it, goes into Anki's media folder under a name made
+from its contents, and is shown with the question or the answer.
 """
 
 from __future__ import annotations
 
+import hashlib
 import html
 import re
 from dataclasses import dataclass
@@ -20,7 +22,15 @@ from anki.models import NotetypeDict, NotetypeId
 from anki.notes import Note, NoteFieldsCheckResult
 
 KINDS: Final = ("basic", "cloze")
+SIDES: Final = ("front", "back")
 MAX_FIELD_CHARS = 20_000
+MAX_PICTURE_BYTES = 8 * 1024 * 1024
+MAX_CAPTION_CHARS = 300
+# The screen sends PNG or JPEG; anything else is refused by its first bytes.
+PICTURE_TYPES: Final = {
+    "image/png": ("png", b"\x89PNG\r\n\x1a\n"),
+    "image/jpeg": ("jpg", b"\xff\xd8\xff"),
+}
 MAX_TAGS = 20
 MAX_TAG_CHARS = 100
 _CLOZE_MARKER = re.compile(r"\{\{c\d+::.+?\}\}", re.DOTALL)
@@ -35,6 +45,22 @@ class AddError(ValueError):
 
 
 @dataclass(frozen=True)
+class Picture:
+    """An image for the card, labels drawn in, and where it shows."""
+
+    data: bytes
+    mime: str
+    side: str = "front"
+    caption: str = ""
+
+    @property
+    def filename(self) -> str:
+        """A name made from the contents, so the same picture is stored once."""
+        extension = PICTURE_TYPES[self.mime][0]
+        return f"lecture-switch-{hashlib.sha256(self.data).hexdigest()[:20]}.{extension}"
+
+
+@dataclass(frozen=True)
 class NewCard:
     """What the Add tab sends. For a cloze card `front` is the text with blanks."""
 
@@ -44,11 +70,19 @@ class NewCard:
     back: str = ""
     tags: tuple[str, ...] = ()
     allow_duplicate: bool = False
+    picture: Picture | None = None
 
 
 def add_card(col: Collection, card: NewCard) -> tuple[OpChanges, int]:
     """Add the card's note to its deck. Returns Anki's changes and the new note id."""
     note = build_note(col, card)
+    if card.picture is not None:
+        # Written only once the note has passed every check. Anki keeps an
+        # existing file with the same name and contents rather than copying it.
+        stored = col.media.write_data(card.picture.filename, card.picture.data)
+        if stored != card.picture.filename:
+            index = _picture_field(card.picture)
+            note.fields[index] = note.fields[index].replace(card.picture.filename, stored)
     changes = col.add_note(note, DeckId(card.deck_id))
     return changes, int(note.id)
 
@@ -57,12 +91,41 @@ def build_note(col: Collection, card: NewCard) -> Note:
     """A validated, unsaved note. Raises AddError naming what to fix."""
     _check_deck(col, card.deck_id)
     _check_text(card)
+    if card.picture is not None:
+        check_picture(card.picture)
     note = col.new_note(resolve_notetype(col, card.kind))
     note.fields[0] = field_html(card.front)
     note.fields[1] = field_html(card.back)
+    if card.picture is not None:
+        index = _picture_field(card.picture)
+        note.fields[index] = _join_html(note.fields[index], picture_html(card.picture))
     note.tags = list(card.tags)
     _check_fields(note, card)
     return note
+
+
+def check_picture(picture: Picture) -> None:
+    """Raises AddError unless the picture is a PNG or JPEG of a sensible size."""
+    if picture.mime not in PICTURE_TYPES:
+        raise AddError("picture", "Use a PNG or JPEG picture.")
+    if not picture.data or len(picture.data) > MAX_PICTURE_BYTES:
+        limit = MAX_PICTURE_BYTES // (1024 * 1024)
+        raise AddError("picture", f"The picture must be under {limit} MB.")
+    if not picture.data.startswith(PICTURE_TYPES[picture.mime][1]):
+        raise AddError("picture", "That file isn't the picture it says it is. Add it again.")
+    if picture.side not in SIDES:
+        raise AddError("picture", f"side must be one of {', '.join(SIDES)}")
+    if len(picture.caption) > MAX_CAPTION_CHARS:
+        raise AddError("picture", f"Captions hold up to {MAX_CAPTION_CHARS} characters.")
+
+
+def picture_html(picture: Picture) -> str:
+    """The picture as field HTML, with its caption underneath when there is one."""
+    image = f'<img src="{html.escape(picture.filename)}">'
+    caption = picture.caption.strip()
+    if not caption:
+        return image
+    return f"{image}<div>{html.escape(caption, quote=False)}</div>"
 
 
 def resolve_notetype(col: Collection, kind: str) -> NotetypeDict:
@@ -84,6 +147,14 @@ def resolve_notetype(col: Collection, kind: str) -> NotetypeDict:
 def field_html(text: str) -> str:
     """Plain text as field HTML: escaped, with line breaks kept."""
     return html.escape(text.strip(), quote=False).replace("\n", "<br>")
+
+
+def _picture_field(picture: Picture) -> int:
+    return 0 if picture.side == "front" else 1
+
+
+def _join_html(text: str, addition: str) -> str:
+    return f"{text}<br>{addition}" if text else addition
 
 
 def _usable(notetype: NotetypeDict, wanted_type: int) -> bool:
