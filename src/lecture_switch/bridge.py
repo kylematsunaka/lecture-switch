@@ -27,7 +27,7 @@ from typing import Any, Final, TypeGuard
 from anki.collection import Collection, OpChanges
 from anki.decks import DeckId
 
-from . import health, switching
+from . import actions, health, switching
 from .adding import MAX_CAPTION_CHARS, MAX_PICTURE_BYTES, AddError, NewCard, Picture, add_card
 from .cards import (
     KINDS,
@@ -71,6 +71,7 @@ from .home import HomeData, build_home
 from .pace import MAX_PER_DAY, MAX_RETENTION, MIN_RETENTION, Pace, PaceError, read_pace, save_pace
 from .pack import PackError
 from .tags import (
+    EDIT_UNDO_LABEL,
     MAX_NOTES_PER_EDIT,
     MAX_TAG_CHARS,
     MAX_TAGS_PER_EDIT,
@@ -80,6 +81,7 @@ from .tags import (
     clean_tag,
     edit_tags,
     switch_tag,
+    tag_counts,
     tags_of,
 )
 
@@ -104,6 +106,8 @@ SYNC_TYPES: Final = frozenset(
         "removePack",
         "groupings",
         "groupFolders",
+        "noteCounts",
+        "noteTags",
     }
 )
 # Reads that scan every note; Anki answers these from a background thread.
@@ -121,6 +125,9 @@ OP_TYPES: Final = frozenset(
         "switchOutside",
         "switchFolder",
         "actOnSearch",
+        "deleteNotes",
+        "moveCards",
+        "undoChange",
     }
 )
 SEARCH_ACTIONS: Final = ("suspend", "unsuspend", "addTag", "removeTag")
@@ -157,6 +164,7 @@ EXPECTED_ERRORS: Final = (
     CurriculumError,
     PackError,
     GroupingError,
+    actions.ActionError,
 )
 
 _pack_store: PackStore | None = None
@@ -465,6 +473,19 @@ def _group_folders(col: Collection, args: dict[str, Any]) -> dict[str, Any]:
     return folders_message(folders_in(col, data, grouped, path))
 
 
+def _note_counts(col: Collection, args: dict[str, Any]) -> dict[str, Any]:
+    """What deleting these notes would remove, for the screen to say before it asks."""
+    found = actions.count_notes(
+        col, int_list_arg(args, "noteIds", maximum=actions.MAX_DELETE_NOTES)
+    )
+    return {"notes": found.notes, "cards": found.cards}
+
+
+def _note_tags(col: Collection, args: dict[str, Any]) -> dict[str, Any]:
+    notes, tags = tag_counts(col, int_list_arg(args, "noteIds", maximum=MAX_NOTES_PER_EDIT))
+    return {"notes": notes, "tags": [{"name": name, "notes": count} for name, count in tags]}
+
+
 def _read_pace(col: Collection, args: dict[str, Any]) -> dict[str, Any]:
     return pace_message(read_pace(col, int_arg(args, "deckId", minimum=1)))
 
@@ -536,7 +557,25 @@ def _edit_tags(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[s
         add=str_list_arg(args, "add", maximum=MAX_TAGS_PER_EDIT, max_chars=MAX_TAG_CHARS),
         remove=str_list_arg(args, "remove", maximum=MAX_TAGS_PER_EDIT, max_chars=MAX_TAG_CHARS),
     )
-    return changes, {"tags": list(tags_of(col, note_ids))}
+    return changes, {"tags": list(tags_of(col, note_ids)), "undo": EDIT_UNDO_LABEL}
+
+
+def _delete_notes(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
+    note_ids = int_list_arg(args, "noteIds", maximum=actions.MAX_DELETE_NOTES)
+    changes, gone, label = actions.delete_notes(col, note_ids)
+    return changes, {"notes": gone.notes, "cards": gone.cards, "undo": label}
+
+
+def _move_cards(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
+    card_ids = int_list_arg(args, "cardIds", maximum=actions.MAX_MOVE_CARDS)
+    deck_id = int_arg(args, "deckId", minimum=1)
+    changes, moved, deck_name, label = actions.move_cards(col, card_ids, deck_id)
+    return changes, {"moved": moved, "deckName": deck_name, "undo": label}
+
+
+def _undo_change(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
+    label = str_arg(args, "label", max_chars=actions.MAX_UNDO_LABEL_CHARS)
+    return actions.undo_change(col, label), {}
 
 
 def _clean_up(col: Collection, _args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
@@ -632,6 +671,8 @@ _SYNC_HANDLERS: Final[dict[str, Callable[[Collection, dict[str, Any]], dict[str,
     "removePack": _remove_pack,
     "groupings": _groupings,
     "groupFolders": _group_folders,
+    "noteCounts": _note_counts,
+    "noteTags": _note_tags,
 }
 _OP_HANDLERS: Final[
     dict[str, Callable[[Collection, dict[str, Any]], tuple[OpChanges, dict[str, Any]]]]
@@ -646,6 +687,9 @@ _OP_HANDLERS: Final[
     "switchSessions": _switch_sessions,
     "switchOutside": _switch_outside,
     "switchFolder": _switch_folder,
+    "deleteNotes": _delete_notes,
+    "moveCards": _move_cards,
+    "undoChange": _undo_change,
     "actOnSearch": _act_on_search,
 }
 

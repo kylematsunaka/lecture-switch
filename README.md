@@ -29,6 +29,11 @@ The plan is `/Users/kylematsunaka/test/plans/2026-11-10-med-curriculum-addon.md`
   - **Detect:** for each top-level deck the add-on scores every way of filing it (its subdecks, each tag branch, a repeating field, the day cards were made, card type, topic, and weeks from a pack) on five counts: how many cards get a folder, whether each card has one home, balance, size, and readable names.
   - **Pick:** the deck's own organization wins when it fits. A flat deck with no organization is filed by topic (words and phrases its notes share), by date if it has no words, or left as one list if it's small.
   - **Change it:** "Folders by" on the Cards tab lists every way a deck offers, marks the best fit, and says why in one line. The choice is remembered per deck, and Settings › Folders shows them all. Every folder has a switch. Nothing moves in Anki.
+- **Card menu (2026-11-20):** right-click a card, press its More button, or use a key while it has focus.
+  - **Actions:** turn on or off, tags (see, add, remove), a recent tag in one click, move to a deck, edit in Anki, copy its text, go to its deck, select, delete. On a selected card they act on the whole selection.
+  - **Delete** removes the whole note and says how many notes and cards first. Delete, move and tag changes each have an Undo that only works while that change is still the last one in Anki.
+  - **Keys:** arrows or J/K move, X selects (Shift-click for a range), S switches, T tags, M moves, E edits, Delete deletes, `.` opens the menu, `/` searches.
+  - **Folders** have a menu too: open, turn on or off, tag every card inside, study.
 
 ## Try it in Anki
 
@@ -141,6 +146,7 @@ AnKing isn't in the fixtures yet, because no export of it exists on this machine
 | `src/lecture_switch/detail.py` | what an opened row shows, and what each card of a note type asks |
 | `src/lecture_switch/tags.py`, `switching.py` | tag folders, tagging, and on/off for any set of cards |
 | `src/lecture_switch/health.py` | the clean-up: finds broken cards and extra copies, suspends and tags them |
+| `src/lecture_switch/actions.py` | changes made by hand from a card's menu: delete, move, and undo one |
 | `src/lecture_switch/grouping.py`, `fit.py`, `topics.py` | ways to file a deck into folders, which one fits, and topic folders for a deck with none |
 | `src/lecture_switch/pack.py`, `curriculum.py` | reads curriculum packs; installed packs as weeks and lessons with switches |
 | `src/lecture_switch/matching.py` | the curator's rules that sort cards into lessons by the names objectives list |
@@ -150,6 +156,7 @@ AnKing isn't in the fixtures yet, because no export of it exists on this machine
 | `web/src/labels.ts`, `tree.ts` | deck-name labels and the folder tree |
 | `web/src/folders.ts` | the Cards tab's folders by deck, tag, week, clean-up reason, or a deck's own grouping |
 | `web/src/filing.ts`, `FolderBy.tsx` | what each way of filing is called and why it fits; the picker |
+| `web/src/Menu.tsx`, `Dialog.tsx`, `screens/CardActions.tsx` | the right-click menu, its dialogs (tags, move, delete) and the shortcut list |
 | `web/src/screens/GroupRow.tsx` | one row of cards, and what it shows when opened |
 | `web/src/annotate.ts`, `draw.ts`, `picture.ts`, `PictureEditor.tsx` | the picture labeling tools |
 | `docs/pack-format.md` | the pack contract |

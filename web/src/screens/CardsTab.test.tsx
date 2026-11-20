@@ -1,10 +1,17 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import type { Api } from '../api'
 import { sampleData } from '../sample'
-import { DEFAULT_PREFS, TOP_PLACES, withFolderChoice, type Place, type Prefs } from '../storage'
+import {
+  DEFAULT_PREFS,
+  rememberTag,
+  TOP_PLACES,
+  withFolderChoice,
+  type Place,
+  type Prefs,
+} from '../storage'
 import { spyApi } from '../test/support'
 import type { CardGroup } from '../types'
 import { CardsTab, groupKindLabel, groupStatus, groupTitle, sectionsOf } from './CardsTab'
@@ -19,16 +26,19 @@ function Harness({
   place: initialPlace = TOP_PLACES.deck,
   usu = false,
   folderBy: initialFolderBy = {},
+  recentTags: initialRecentTags = [],
 }: {
   api: Api
   query?: Prefs['search']
   place?: Place
   usu?: boolean
   folderBy?: Prefs['folderBy']
+  recentTags?: string[]
 }) {
   const [query, setQuery] = useState(initialQuery ?? DEFAULT_PREFS.search)
   const [place, setPlace] = useState(initialPlace)
   const [folderBy, setFolderBy] = useState(initialFolderBy)
+  const [recentTags, setRecentTags] = useState(initialRecentTags)
   return (
     <>
       <CardsTab
@@ -37,6 +47,8 @@ function Harness({
         place={place}
         usu={usu}
         folderBy={folderBy}
+        recentTags={recentTags}
+        onTagUsed={(tag) => setRecentTags((previous) => rememberTag(previous, tag))}
         onQueryChange={setQuery}
         onPlaceChange={setPlace}
         onFolderByChange={(deckId, grouping) =>
@@ -44,6 +56,7 @@ function Harness({
         }
       />
       <output data-testid="folder-by">{JSON.stringify(folderBy)}</output>
+      <output data-testid="recent-tags">{JSON.stringify(recentTags)}</output>
     </>
   )
 }
@@ -212,7 +225,9 @@ describe('clean-up', () => {
     await user.click(await open('Extra copies'))
     await expectCount('1 result · 1 card')
     await user.click(
-      await screen.findByRole('button', { name: /Nerve injured in a midshaft humerus fracture/ }),
+      await screen.findByRole('button', {
+        name: /^(?!Actions for ).*Nerve injured in a midshaft humerus fracture/,
+      }),
     )
     await user.click(await screen.findByRole('button', { name: 'Turn off' }))
     await user.click(await screen.findByRole('button', { name: 'Turn on' }))
@@ -315,7 +330,9 @@ describe('an opened row', () => {
     const user = userEvent.setup()
     const api = spyApi()
     render(<Harness api={api} place={ANATOMY} />)
-    const row = await screen.findByRole('button', { name: /Action of the trapezius/ })
+    const row = await screen.findByRole('button', {
+      name: /^(?!Actions for ).*Action of the trapezius/,
+    })
     expect(within(row).getByText('Asked both ways')).toBeInTheDocument()
     await user.click(row)
     expect(row).toHaveAttribute('aria-expanded', 'true')
@@ -330,7 +347,9 @@ describe('an opened row', () => {
     expect(await screen.findByRole('button', { name: 'Turn on' })).toBeInTheDocument()
     expect(api.setSuspended).toHaveBeenCalledWith([20_000, 20_001], true)
     // The same row node, still open: nothing under the cursor was rebuilt.
-    const sameRow = screen.getByRole('button', { name: /Action of the trapezius/ })
+    const sameRow = screen.getByRole('button', {
+      name: /^(?!Actions for ).*Action of the trapezius/,
+    })
     expect(sameRow).toBe(row)
     expect(within(sameRow).getByText('Off')).toBeInTheDocument()
     expect(api.searchCards).toHaveBeenCalledTimes(searches)
@@ -340,7 +359,9 @@ describe('an opened row', () => {
     const user = userEvent.setup()
     const api = spyApi()
     render(<Harness api={api} place={ANATOMY} />)
-    const row = await screen.findByRole('button', { name: /Muscles of the back/ })
+    const row = await screen.findByRole('button', {
+      name: /^(?!Actions for ).*Muscles of the back/,
+    })
     await user.click(row)
     expect(await screen.findByText('One picture with 12 labels, a card for each')).toBeVisible()
     expect(screen.getByText('Label 3')).toBeVisible()
@@ -354,7 +375,9 @@ describe('an opened row', () => {
     const user = userEvent.setup()
     const api = spyApi()
     render(<Harness api={api} place={ANATOMY} />)
-    await user.click(await screen.findByRole('button', { name: /Action of the trapezius/ }))
+    await user.click(
+      await screen.findByRole('button', { name: /^(?!Actions for ).*Action of the trapezius/ }),
+    )
     const tags = await screen.findByRole('list', { name: 'Tags on this card' })
     expect(within(tags).getByText('Anatomy › Back')).toBeInTheDocument()
 
@@ -371,7 +394,11 @@ describe('an opened row', () => {
     const user = userEvent.setup()
     const api = spyApi()
     render(<Harness api={api} place={ANATOMY} />)
-    await user.click(await screen.findByRole('button', { name: /Roots of the brachial plexus/ }))
+    await user.click(
+      await screen.findByRole('button', {
+        name: /^(?!Actions for ).*Roots of the brachial plexus/,
+      }),
+    )
     await user.click(screen.getByRole('button', { name: 'Edit in Anki' }))
     expect(api.openBrowser).toHaveBeenCalledWith([4000, 4001])
   })
@@ -737,5 +764,430 @@ describe('folders in place', () => {
     await waitFor(() => expect(api.switchDeck).toHaveBeenCalledWith(41, false, true))
     await user.click(within(tree).getByRole('button', { name: 'Collapse Korean vocabulary' }))
     expect(within(tree).queryByRole('switch', { name: 'Vowels' })).not.toBeInTheDocument()
+  })
+})
+
+describe('a card’s menu and shortcuts', () => {
+  const BACK: Place = { by: 'deck', deckId: 15 }
+  const TRAPEZIUS = 'Action of the trapezius'
+  const LATISSIMUS = 'Latissimus dorsi is innervated by the thoracodorsal nerve (C6 to C8)'
+  const rowButton = (title: string) =>
+    screen.findByRole('button', { name: (name) => name.startsWith(title) })
+  const menuFor = (label: string) => screen.findByRole('menu', { name: `Actions for ${label}` })
+  const itemNames = (menu: HTMLElement) =>
+    within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.querySelector('.ls-menu-label')?.textContent)
+  const choose = async (
+    user: ReturnType<typeof userEvent.setup>,
+    menu: HTMLElement,
+    name: string,
+  ) => user.click(within(menu).getByRole('menuitem', { name: (label) => label.startsWith(name) }))
+  const status = (text: string) => screen.findByText(text, { selector: '[role="status"]' })
+  const openBack = async () => {
+    const api = spyApi()
+    render(<Harness api={api} place={BACK} />)
+    await expectCount('4 results · 23 cards')
+    return api
+  }
+
+  test('right-clicking a card opens its actions, with the keys that do the same', async () => {
+    await openBack()
+    fireEvent.contextMenu(await rowButton(TRAPEZIUS), { clientX: 120, clientY: 140 })
+    const menu = await menuFor(TRAPEZIUS)
+    expect(itemNames(menu)).toEqual([
+      'Turn off',
+      'Tags…',
+      'Move to a deck…',
+      'Edit in Anki',
+      'Copy text',
+      'Go to its deck',
+      'Select',
+      'Delete…',
+    ])
+    expect(within(menu).getByText(TRAPEZIUS)).toHaveClass('ls-menu-title')
+    expect(menu).toHaveStyle({ left: '120px', top: '140px' })
+    // The first action has focus, so arrows and Enter work straight away.
+    expect(within(menu).getByRole('menuitem', { name: /^Turn off/ })).toHaveFocus()
+  })
+
+  test('the More button opens the same menu, and Escape gives focus back', async () => {
+    const user = userEvent.setup()
+    await openBack()
+    const more = screen.getByRole('button', { name: `Actions for ${TRAPEZIUS}` })
+    await user.click(more)
+    expect(await menuFor(TRAPEZIUS)).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(more).toHaveFocus()
+  })
+
+  test('with text selected, the right-click is left alone for copying', async () => {
+    await openBack()
+    const getSelection = vi
+      .spyOn(window, 'getSelection')
+      .mockReturnValue({ toString: () => 'trapezius' } as Selection)
+    fireEvent.contextMenu(await rowButton(TRAPEZIUS), { clientX: 10, clientY: 10 })
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    getSelection.mockRestore()
+  })
+
+  test('Turn off in the menu turns the card off and can be undone', async () => {
+    const user = userEvent.setup()
+    const api = await openBack()
+    fireEvent.contextMenu(await rowButton(TRAPEZIUS), { clientX: 10, clientY: 10 })
+    await choose(user, await menuFor(TRAPEZIUS), 'Turn off')
+    expect(await status('2 cards turned off.')).toBeVisible()
+    expect(api.setSuspended).toHaveBeenLastCalledWith([20000, 20001], true)
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(await status('Undid: 2 cards turned on.')).toBeVisible()
+  })
+
+  test('Tags shows what the card has, removes one, adds one, and undoes the last change', async () => {
+    const user = userEvent.setup()
+    const api = await openBack()
+    fireEvent.contextMenu(await rowButton(TRAPEZIUS), { clientX: 10, clientY: 10 })
+    await choose(user, await menuFor(TRAPEZIUS), 'Tags')
+
+    const dialog = await screen.findByRole('dialog', { name: `Tags: ${TRAPEZIUS}` })
+    const tags = await within(dialog).findByRole('list', { name: 'Tags on these cards' })
+    expect(
+      within(tags)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Anatomy › BackRemove', 'High yieldRemove'])
+    expect(within(dialog).getByRole('textbox', { name: 'Add a tag' })).toHaveFocus()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Remove tag High yield' }))
+    expect(api.editTags).toHaveBeenLastCalledWith([2000], [], ['High_yield'])
+    await waitFor(() => expect(within(dialog).queryByText('High yield')).not.toBeInTheDocument())
+
+    await user.type(within(dialog).getByRole('textbox', { name: 'Add a tag' }), 'Exam 2{Enter}')
+    expect(api.editTags).toHaveBeenLastCalledWith([2000], ['Exam 2'], [])
+    expect(await within(dialog).findByText('Exam 2')).toBeVisible()
+    expect(screen.getByTestId('recent-tags')).toHaveTextContent('["Exam 2"]')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Done' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(await status('Tagged 1 note "Exam 2".')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(api.undoChange).toHaveBeenCalledWith('Change tags')
+    expect(await status('Undid: Tagged 1 note "Exam 2".')).toBeVisible()
+  })
+
+  test('a tag used lately is one click in the menu', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={BACK} recentTags={['Exam 2', 'Weak spot']} />)
+    await expectCount('4 results · 23 cards')
+    fireEvent.contextMenu(await rowButton(TRAPEZIUS), { clientX: 10, clientY: 10 })
+    const menu = await menuFor(TRAPEZIUS)
+    expect(itemNames(menu)).toContain('Tag "Weak spot"')
+    await choose(user, menu, 'Tag "Exam 2"')
+    expect(api.editTags).toHaveBeenCalledWith([2000], ['Exam 2'], [])
+    expect(await status('Tagged 1 note "Exam 2".')).toBeVisible()
+  })
+
+  test('Move sends the card to the chosen deck, and it leaves this folder', async () => {
+    const user = userEvent.setup()
+    const api = await openBack()
+    fireEvent.contextMenu(await rowButton(TRAPEZIUS), { clientX: 10, clientY: 10 })
+    await choose(user, await menuFor(TRAPEZIUS), 'Move to a deck')
+
+    const dialog = await screen.findByRole('dialog', { name: `Move: ${TRAPEZIUS}` })
+    const move = within(dialog).getByRole('button', { name: 'Move 2 cards' })
+    expect(move).toBeDisabled()
+    await user.type(await within(dialog).findByRole('combobox', { name: 'Move to' }), 'MSK Week')
+    await user.click(within(dialog).getByRole('option', { name: 'MSK Week 1' }))
+    await user.click(move)
+
+    expect(api.moveCards).toHaveBeenCalledWith([20000, 20001], 30)
+    expect(await status('Moved 2 cards to MSK Week 1.')).toBeVisible()
+    await expectCount('3 results · 21 cards')
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(api.undoChange).toHaveBeenCalledWith('Move cards to MSK Week 1')
+    await expectCount('4 results · 23 cards')
+  })
+
+  test('Delete says exactly what goes, waits for a second press, and can be undone', async () => {
+    const user = userEvent.setup()
+    const api = await openBack()
+    fireEvent.contextMenu(await rowButton(TRAPEZIUS), { clientX: 10, clientY: 10 })
+    await choose(user, await menuFor(TRAPEZIUS), 'Delete')
+
+    const dialog = await screen.findByRole('dialog', { name: `Delete: ${TRAPEZIUS}` })
+    expect(await within(dialog).findByText(/This deletes/)).toHaveTextContent(
+      'This deletes 1 note and all 2 cards made from it, with their study history.',
+    )
+    // Cancel has focus, so Enter or a stray key can't delete anything.
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    expect(api.deleteNotes).not.toHaveBeenCalled()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete 1 note' }))
+    expect(api.deleteNotes).toHaveBeenCalledWith([2000])
+    expect(await status('Deleted 1 note (2 cards).')).toBeVisible()
+    await expectCount('3 results · 21 cards')
+
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(api.undoChange).toHaveBeenCalledWith('Delete 1 note')
+    await expectCount('4 results · 23 cards')
+  })
+
+  test('cancelling a delete changes nothing', async () => {
+    const user = userEvent.setup()
+    const api = await openBack()
+    fireEvent.contextMenu(await rowButton(TRAPEZIUS), { clientX: 10, clientY: 10 })
+    await choose(user, await menuFor(TRAPEZIUS), 'Delete')
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(api.deleteNotes).not.toHaveBeenCalled()
+    await expectCount('4 results · 23 cards')
+  })
+
+  test('on a selected card the menu acts on the whole selection', async () => {
+    const user = userEvent.setup()
+    const api = await openBack()
+    await user.click(screen.getByRole('checkbox', { name: `Select: ${TRAPEZIUS}` }))
+    await user.click(screen.getByRole('checkbox', { name: `Select: ${LATISSIMUS}` }))
+    fireEvent.contextMenu(await rowButton(LATISSIMUS), { clientX: 10, clientY: 10 })
+
+    const menu = await menuFor('2 selected')
+    expect(within(menu).getByText('2 selected · 5 cards')).toBeVisible()
+    expect(itemNames(menu)).toEqual([
+      'Turn off',
+      'Tags…',
+      'Move to a deck…',
+      'Edit in Anki',
+      'Clear the selection',
+      'Delete…',
+    ])
+    await choose(user, menu, 'Delete')
+    const dialog = await screen.findByRole('dialog', { name: 'Delete: 2 selected' })
+    await user.click(await within(dialog).findByRole('button', { name: 'Delete 2 notes' }))
+    expect(api.deleteNotes).toHaveBeenCalledWith([2000, 3000])
+    await expectCount('2 results · 18 cards')
+  })
+
+  test('on a card outside the selection the menu acts on that card alone', async () => {
+    const user = userEvent.setup()
+    await openBack()
+    await user.click(screen.getByRole('checkbox', { name: `Select: ${LATISSIMUS}` }))
+    fireEvent.contextMenu(await rowButton(TRAPEZIUS), { clientX: 10, clientY: 10 })
+    expect(await menuFor(TRAPEZIUS)).toBeInTheDocument()
+  })
+
+  test('the selection bar’s More button opens the selection’s menu', async () => {
+    const user = userEvent.setup()
+    await openBack()
+    await user.click(screen.getByRole('checkbox', { name: `Select: ${TRAPEZIUS}` }))
+    await user.click(screen.getByRole('checkbox', { name: `Select: ${LATISSIMUS}` }))
+    await user.click(screen.getByRole('button', { name: 'More' }))
+    expect(await menuFor('2 selected')).toBeInTheDocument()
+  })
+
+  test('Shift-click selects every card between the last pick and this one', async () => {
+    const user = userEvent.setup()
+    await openBack()
+    const boxes = screen.getAllByRole('checkbox', { name: /^Select: / })
+    await user.click(boxes[0]!)
+    await user.keyboard('{Shift>}')
+    await user.click(boxes[3]!)
+    await user.keyboard('{/Shift}')
+    expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([true, true, true, true])
+  })
+
+  test('keys go through the list: move, select, switch, and open the menu', async () => {
+    const user = userEvent.setup()
+    const api = await openBack()
+    const rows = screen
+      .getAllByRole('button', { expanded: false })
+      .filter((button) => button.classList.contains('ls-card-summary'))
+    rows[0]!.focus()
+    await user.keyboard('j')
+    expect(rows[1]).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    expect(rows[2]).toHaveFocus()
+    await user.keyboard('k')
+    expect(rows[1]).toHaveFocus()
+
+    await user.keyboard('x')
+    expect(screen.getByText('1', { selector: '.ls-bar .ls-num' })).toBeVisible()
+    await user.keyboard('{Escape}')
+    expect(document.querySelector('.ls-bar')).toBeNull()
+
+    await user.keyboard('s')
+    expect(await status('2 cards turned off.')).toBeVisible()
+    expect(api.setSuspended).toHaveBeenLastCalledWith([20000, 20001], true)
+
+    await user.keyboard('.')
+    const menu = await menuFor(TRAPEZIUS)
+    // A key pressed in the menu belongs to the menu: "s" must not switch the row again.
+    await user.keyboard('s{Escape}')
+    expect(menu).not.toBeInTheDocument()
+    expect(api.setSuspended).toHaveBeenCalledTimes(1)
+    expect(rows[1]).toHaveFocus()
+  })
+
+  test('T, M, E and Delete open the same things the menu does', async () => {
+    const user = userEvent.setup()
+    const api = await openBack()
+    const row = await rowButton(TRAPEZIUS)
+    row.focus()
+    await user.keyboard('t')
+    await user.click(
+      within(await screen.findByRole('dialog', { name: `Tags: ${TRAPEZIUS}` })).getByRole(
+        'button',
+        {
+          name: 'Close',
+        },
+      ),
+    )
+    // Focus is back on the row, so the next key still means this card.
+    expect(row).toHaveFocus()
+    await user.keyboard('m')
+    expect(await screen.findByRole('dialog', { name: `Move: ${TRAPEZIUS}` })).toBeVisible()
+    await user.keyboard('{Escape}')
+    await user.keyboard('{Delete}')
+    expect(await screen.findByRole('dialog', { name: `Delete: ${TRAPEZIUS}` })).toBeVisible()
+    await user.keyboard('{Escape}')
+    await user.keyboard('e')
+    expect(api.openBrowser).toHaveBeenCalledWith([2000])
+    expect(api.deleteNotes).not.toHaveBeenCalled()
+  })
+
+  test('Ctrl+A selects every listed card, / goes to search, ? shows the keys', async () => {
+    const user = userEvent.setup()
+    await openBack()
+    const row = await rowButton(TRAPEZIUS)
+    row.focus()
+    await user.keyboard('{Control>}a{/Control}')
+    expect(screen.getByText('4', { selector: '.ls-bar .ls-num' })).toBeVisible()
+
+    await user.keyboard('?')
+    expect(screen.getByText('Move between cards')).toBeVisible()
+
+    await user.keyboard('/')
+    expect(screen.getByRole('searchbox', { name: 'Search cards' })).toHaveFocus()
+    // Typing in the search box is typing: no card is switched or deleted.
+    await user.keyboard('s')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  test('letters typed inside an opened card are not shortcuts', async () => {
+    const user = userEvent.setup()
+    const api = await openBack()
+    await user.click(await rowButton(TRAPEZIUS))
+    const box = await screen.findByPlaceholderText('Add a tag, e.g. High yield')
+    await user.type(box, 'stem')
+    expect(box).toHaveValue('stem')
+    expect(api.setSuspended).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  test('Copy text puts the question and answer on the clipboard', async () => {
+    const user = userEvent.setup()
+    await openBack()
+    fireEvent.contextMenu(await rowButton(TRAPEZIUS), { clientX: 10, clientY: 10 })
+    await choose(user, await menuFor(TRAPEZIUS), 'Copy text')
+    expect(await status('Copied the card’s text.')).toBeVisible()
+    expect(await navigator.clipboard.readText()).toBe(
+      'Action of the trapezius\nElevates and rotates the scapula',
+    )
+  })
+
+  test('Go to its deck opens the deck the card lives in', async () => {
+    const user = userEvent.setup()
+    render(<Harness api={spyApi()} query={{ text: 'trapezius', state: 'all', kind: 'all' }} />)
+    fireEvent.contextMenu(await rowButton(TRAPEZIUS), { clientX: 10, clientY: 10 })
+    await choose(user, await menuFor(TRAPEZIUS), 'Go to its deck')
+    const trail = within(await screen.findByRole('navigation', { name: 'Folders' }))
+    expect(trail.getByText('Back')).toHaveAttribute('class', 'ls-crumb-current')
+  })
+})
+
+describe('a folder’s menu', () => {
+  const menuFor = (label: string) => screen.findByRole('menu', { name: `Actions for ${label}` })
+  const labels = (menu: HTMLElement) =>
+    within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.querySelector('.ls-menu-label')?.textContent)
+
+  test('right-clicking a deck offers to open, tag or study it', async () => {
+    render(<Harness api={spyApi()} />)
+    fireEvent.contextMenu(await open('MSK Week 1'), { clientX: 30, clientY: 40 })
+    expect(labels(await menuFor('MSK Week 1'))).toEqual([
+      'Open',
+      'Tag its cards…',
+      'Study this deck',
+    ])
+  })
+
+  test('a lesson can be switched from its menu', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={{ by: 'deck', deckId: 14 }} />)
+    fireEvent.contextMenu(await open('Back'), { clientX: 30, clientY: 40 })
+    const menu = await menuFor('Back')
+    expect(labels(menu)).toEqual(['Open', 'Turn off', 'Tag its cards…', 'Study this deck'])
+    await user.click(within(menu).getByRole('menuitem', { name: 'Turn off' }))
+    expect(api.switchDeck).toHaveBeenCalledWith(15, false, true)
+  })
+
+  test('Tag its cards tags every card in the folder, whatever is being searched', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} query={{ text: 'trapezius', state: 'due', kind: 'all' }} />)
+    fireEvent.contextMenu(await open('MSK Week 1'), { clientX: 30, clientY: 40 })
+    await user.click(within(await menuFor('MSK Week 1')).getByRole('menuitem', { name: /^Tag/ }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Tag every card in MSK Week 1' })
+    await user.type(within(dialog).getByRole('textbox', { name: 'Tag' }), 'Exam 2')
+    await user.click(within(dialog).getByRole('button', { name: 'Add tag' }))
+
+    expect(api.actOnSearch).toHaveBeenCalledWith(
+      { text: '', state: 'all', kind: 'all', deckId: 30, tag: null, scope: null },
+      'addTag',
+      'Exam 2',
+    )
+    expect(await screen.findByText('Tagged 3 notes in MSK Week 1 "Exam 2".')).toBeVisible()
+    expect(screen.getByTestId('recent-tags')).toHaveTextContent('["Exam 2"]')
+  })
+
+  test('Study starts the deck', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} />)
+    fireEvent.contextMenu(await open('MSK Week 1'), { clientX: 30, clientY: 40 })
+    await user.click(
+      within(await menuFor('MSK Week 1')).getByRole('menuitem', { name: 'Study this deck' }),
+    )
+    expect(api.study).toHaveBeenCalledWith(30)
+  })
+
+  test('folders in the tree have the same menu', async () => {
+    const api = spyApi()
+    render(
+      <CardsTab
+        api={api}
+        query={DEFAULT_PREFS.search}
+        place={TOP_PLACES.deck}
+        usu={false}
+        folderBy={{}}
+        folderOpen="inPlace"
+        onQueryChange={() => undefined}
+        onPlaceChange={() => undefined}
+        onFolderByChange={() => undefined}
+      />,
+    )
+    const tree = within(await screen.findByRole('navigation', { name: 'Folder tree' }))
+    fireEvent.contextMenu(await tree.findByRole('button', { name: 'Open MSK Week 1' }), {
+      clientX: 30,
+      clientY: 40,
+    })
+    expect(labels(await menuFor('MSK Week 1'))).toEqual([
+      'Open',
+      'Tag its cards…',
+      'Study this deck',
+    ])
   })
 })

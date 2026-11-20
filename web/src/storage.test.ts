@@ -7,6 +7,7 @@ import {
   normalizePlace,
   normalizePrefs,
   rememberDeck,
+  rememberTag,
   savePrefs,
   withFolderChoice,
   STORAGE_KEY,
@@ -44,6 +45,7 @@ describe('normalizePrefs', () => {
       addKind: 'cloze',
       addDeckId: 20,
       recentDecks: [20, 15],
+      recentTags: ['High yield', 'missed'],
       pictureSide: 'back',
     }
     expect(normalizePrefs(prefs)).toEqual(prefs)
@@ -227,5 +229,20 @@ describe('how each deck is filed', () => {
     expect(chosen).toEqual({ '10': 'added', '50': 'topic' })
     expect(withFolderChoice(chosen, 10, null)).toEqual({ '50': 'topic' })
     expect(withFolderChoice(chosen, 99, null)).toEqual(chosen)
+  })
+})
+
+describe('tags used lately', () => {
+  test('the newest comes first, with no repeats whatever the case, and only a few are kept', () => {
+    expect(rememberTag(['Exam 2', 'missed'], 'Missed')).toEqual(['Missed', 'Exam 2'])
+    expect(rememberTag(['a', 'b', 'c', 'd'], 'e')).toEqual(['e', 'a', 'b', 'c'])
+    expect(rememberTag(['a'], '   ')).toEqual(['a'])
+    expect(rememberTag(['a'], 'x'.repeat(101))).toEqual(['a'])
+  })
+
+  test('stored tags that are not short text are dropped', () => {
+    const stored = { recentTags: ['High yield', 7, '', 'high yield', 'missed'] }
+    expect(normalizePrefs(stored).recentTags).toEqual(['High yield', 'missed'])
+    expect(normalizePrefs({ recentTags: 'High yield' }).recentTags).toEqual([])
   })
 })

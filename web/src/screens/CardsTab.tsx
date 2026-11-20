@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useCallback, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { Api, CardFilter } from '../api'
 import { DeckSwitch, LoadError, Message, Segmented, SkeletonRows, type Choice } from '../controls'
 import {
@@ -17,6 +17,7 @@ import { FolderBy } from '../FolderBy'
 import { breakable, formatCount } from '../format'
 import { Icon } from '../Icon'
 import { deckPath } from '../labels'
+import { Menu, type MenuItem, type MenuPoint } from '../Menu'
 import {
   isTop,
   TOP_PLACES,
@@ -37,6 +38,20 @@ import type {
   SearchAction,
 } from '../types'
 import { errorMessage, useLoad } from '../useLoad'
+import {
+  cardIdsOf,
+  copyText,
+  DeleteDialog,
+  FolderTagDialog,
+  MAX_TAG_NOTES,
+  MoveDialog,
+  noteIdsOf,
+  rowsLabel,
+  rowText,
+  SHORTCUTS,
+  TagsDialog,
+  type Outcome,
+} from './CardActions'
 import { FolderTree, placeKey } from './FolderTree'
 import { GroupRow, groupKindLabel, groupStatus, groupTitle, switchGroup } from './GroupRow'
 
@@ -44,6 +59,9 @@ export { groupKindLabel, groupStatus, groupTitle }
 
 const PAGE = 50
 const MAX_SHOWN = 200
+const MAX_NOTES_IN_BROWSER = 500
+// Tags used lately that a card's menu offers as one click.
+const MAX_QUICK_TAGS = 3
 
 const STATE_CHOICES: readonly Choice<CardStateFilter>[] = [
   { value: 'all', label: 'All' },
@@ -98,6 +116,8 @@ export function CardsTab({
   usu,
   folderBy,
   folderOpen = 'pages',
+  recentTags = [],
+  onTagUsed = () => undefined,
   onFolderOpenChange,
   onQueryChange,
   onPlaceChange,
@@ -112,6 +132,9 @@ export function CardsTab({
   folderBy: Prefs['folderBy']
   /** Folders open as pages, or in place in a tree with the cards beside it. */
   folderOpen?: FolderOpen
+  /** Tags added lately, newest first: offered as one click in a card's menu. */
+  recentTags?: readonly string[]
+  onTagUsed?: (tag: string) => void
   onFolderOpenChange?: (folderOpen: FolderOpen) => void
   onQueryChange: (query: Query) => void
   onPlaceChange: (place: Place) => void
@@ -257,6 +280,61 @@ export function CardsTab({
       return `${folder.title} is ${on ? 'on' : 'off'}: ${counted(changed, 'card', 'cards')} turned ${on ? 'on' : 'off'}.`
     })
   }
+
+  // A folder's right-click menu, and the dialog that tags everything in a folder.
+  const [folderMenu, setFolderMenu] = useState<{ at: MenuPoint; folder: Folder } | null>(null)
+  const [tagFolder, setTagFolder] = useState<Folder | null>(null)
+  const folderOpener = useRef<HTMLElement | null>(null)
+  const openFolderMenu = (folder: Folder, at: MenuPoint, opener: HTMLElement) => {
+    folderOpener.current = opener
+    setFolderMenu({ at, folder })
+  }
+  const closeFolderMenu = useCallback(() => {
+    setFolderMenu(null)
+    if (folderOpener.current?.isConnected) folderOpener.current.focus()
+  }, [])
+  const folderItems = (folder: Folder): MenuItem[] => {
+    const items: MenuItem[] = [
+      { key: 'open', label: 'Open', icon: 'folder', onSelect: () => go(folder.place) },
+    ]
+    if (folder.target !== null && folder.state !== null) {
+      const on = folder.state !== 'on'
+      items.push({
+        key: 'switch',
+        label: on ? 'Turn on' : 'Turn off',
+        icon: on ? 'play' : 'pause',
+        disabled: busyKey !== null,
+        onSelect: () => toggleFolder(folder, on),
+      })
+    }
+    if (folder.cards > 0 && filterFor(folder.place, sources) !== null) {
+      items.push({
+        key: 'tag',
+        label: 'Tag its cards…',
+        icon: 'label',
+        separated: true,
+        onSelect: () => setTagFolder(folder),
+      })
+    }
+    const { place } = folder
+    // A filtered deck says so in its note; it borrows cards, so it has no study session of its own here.
+    if (place.by === 'deck' && place.deckId !== null && folder.note === null) {
+      const deckId = place.deckId
+      items.push({
+        key: 'study',
+        label: 'Study this deck',
+        icon: 'play',
+        separated: true,
+        onSelect: () => {
+          api
+            .study(deckId)
+            .catch((failure: unknown) => setNotice({ tone: 'error', text: errorMessage(failure) }))
+        },
+      })
+    }
+    return items
+  }
+  const tagFilter = tagFolder === null ? null : filterFor(tagFolder.place, sources)
 
   const chooseFiling = (grouping: string) => {
     if (topDeckId === null || choices === null) return
@@ -438,6 +516,7 @@ export function CardsTab({
               busyKey={busyKey}
               onSelect={(folder) => go(folder.place)}
               onToggle={toggleFolder}
+              onMenu={openFolderMenu}
             />
             {openSwitch !== null && (
               <details className="ls-disclosure">
@@ -480,6 +559,7 @@ export function CardsTab({
                 busyKey={busyKey}
                 onOpen={go}
                 onToggle={toggleFolder}
+                onMenu={openFolderMenu}
               />
             ))}
           {!inPlace && !foldersLoading && !showResults && sections.length === 0 && (
@@ -507,6 +587,13 @@ export function CardsTab({
                   restores={here.by === 'cleanup'}
                   busy={busyKey === 'bulk'}
                   scope={query.text !== '' && !isTop(here) ? (crumbs.at(-1)?.label ?? null) : null}
+                  recentTags={recentTags}
+                  onTagUsed={onTagUsed}
+                  onChanged={refresh}
+                  onOpenDeck={(name) => {
+                    const node = [...(tree?.byId.values() ?? [])].find((each) => each.name === name)
+                    if (node !== undefined) go({ by: 'deck', deckId: node.id })
+                  }}
                   onWiden={() => go(TOP_PLACES.deck)}
                   onShowMore={() => setLimit(Math.min(limit + PAGE, MAX_SHOWN))}
                   onGroupsChange={(changed) => {
@@ -534,8 +621,39 @@ export function CardsTab({
           )}
         </div>
       </div>
+      {folderMenu !== null && (
+        <Menu
+          label={`Actions for ${folderMenu.folder.title}`}
+          title={folderMenu.folder.title}
+          items={folderItems(folderMenu.folder)}
+          at={folderMenu.at}
+          onClose={closeFolderMenu}
+        />
+      )}
+      {tagFolder !== null && tagFilter !== null && (
+        <FolderTagDialog
+          api={api}
+          title={tagFolder.title}
+          filter={{ text: '', state: 'all', kind: 'all', ...tagFilter }}
+          recent={recentTags}
+          onTagUsed={onTagUsed}
+          onDone={(text) => {
+            setTagFolder(null)
+            if (text === null) return
+            setNotice({ tone: 'success', text })
+            refresh()
+          }}
+        />
+      )}
     </>
   )
+}
+
+/** Where a menu opens for a right-click, or under the row when the keyboard asked for it. */
+function menuPoint(event: { clientX: number; clientY: number }, row: HTMLElement): MenuPoint {
+  if (event.clientX !== 0 || event.clientY !== 0) return { x: event.clientX, y: event.clientY }
+  const box = row.getBoundingClientRect()
+  return { x: box.left + 40, y: box.bottom - 6 }
 }
 
 function bulkMessage(action: SearchAction, changed: number, tagName: string | undefined): string {
@@ -678,11 +796,13 @@ function FolderList({
   busyKey,
   onOpen,
   onToggle,
+  onMenu,
 }: {
   section: FolderSection
   busyKey: string | null
   onOpen: (place: Place) => void
   onToggle: (folder: Folder, on: boolean) => void
+  onMenu: (folder: Folder, at: MenuPoint, opener: HTMLElement) => void
 }) {
   return (
     <section className="ls-folder-section">
@@ -695,6 +815,7 @@ function FolderList({
             busy={busyKey === folder.key}
             onOpen={onOpen}
             onToggle={onToggle}
+            onMenu={onMenu}
           />
         ))}
       </ul>
@@ -722,15 +843,24 @@ function FolderRow({
   busy,
   onOpen,
   onToggle,
+  onMenu,
 }: {
   folder: Folder
   busy: boolean
   onOpen: (place: Place) => void
   onToggle: (folder: Folder, on: boolean) => void
+  onMenu: (folder: Folder, at: MenuPoint, opener: HTMLElement) => void
 }) {
   const off = folder.cards > 0 && folder.active === 0
   return (
-    <li className={`ls-row ls-deck-row${off ? ' ls-off' : ''}`}>
+    <li
+      className={`ls-row ls-deck-row${off ? ' ls-off' : ''}`}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        const row = event.currentTarget
+        onMenu(folder, menuPoint(event, row), row.querySelector<HTMLElement>('.ls-row-open') ?? row)
+      }}
+    >
       {folder.target !== null && folder.state !== null && (
         <span className="ls-row-switch">
           <DeckSwitch
@@ -772,6 +902,8 @@ function FolderRow({
   )
 }
 
+type RowDialog = { kind: 'tags' | 'move' | 'delete'; rows: CardGroup[] }
+
 function Results({
   api,
   results,
@@ -779,6 +911,10 @@ function Results({
   restores,
   busy,
   scope,
+  recentTags,
+  onTagUsed,
+  onChanged,
+  onOpenDeck,
   onWiden,
   onShowMore,
   onGroupsChange,
@@ -792,6 +928,12 @@ function Results({
   busy: boolean
   /** The folder a typed search was limited to, or null when it covered everything. */
   scope: string | null
+  recentTags: readonly string[]
+  onTagUsed: (tag: string) => void
+  /** Cards were deleted, moved or put back: the list and the counts are out of date. */
+  onChanged: () => void
+  /** Open the deck with this full name. */
+  onOpenDeck: (deckName: string) => void
   onWiden: () => void
   onShowMore: () => void
   onGroupsChange: (groups: CardGroup[]) => void
@@ -802,6 +944,14 @@ function Results({
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [working, setWorking] = useState(false)
   const [done, setDone] = useState<{ text: string; undo: (() => void) | null } | null>(null)
+  const [menu, setMenu] = useState<{ at: MenuPoint; rows: CardGroup[] } | null>(null)
+  const [dialog, setDialog] = useState<RowDialog | null>(null)
+  const [helpOpen, setHelpOpen] = useState(false)
+  // Bumped when tags change outside an opened row, so the row reads its tags again.
+  const [tagsVersion, setTagsVersion] = useState(0)
+  const lastPicked = useRef<string | null>(null)
+  const menuOpener = useRef<HTMLElement | null>(null)
+  const list = useRef<HTMLElement>(null)
   const shown = results.groups.length
   const chosen = results.groups.filter((group) => picked.has(group.key))
   const chosenCards = chosen.reduce((sum, group) => sum + group.cardIds.length, 0)
@@ -835,6 +985,242 @@ function Results({
       })
   }
 
+  /** The rows an action on one row covers: the whole selection when that row is in it. */
+  const rowsFor = (key: string): CardGroup[] => {
+    if (picked.has(key) && chosen.length > 0) return chosen
+    return results.groups.filter((group) => group.key === key)
+  }
+  const pick = (key: string, range: boolean) => {
+    const keys = results.groups.map((group) => group.key)
+    const from = lastPicked.current === null ? -1 : keys.indexOf(lastPicked.current)
+    const to = keys.indexOf(key)
+    lastPicked.current = key
+    setPicked((previous) => {
+      const next = new Set(previous)
+      if (range && from >= 0 && to >= 0) {
+        for (const each of keys.slice(Math.min(from, to), Math.max(from, to) + 1)) next.add(each)
+      } else if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  /** Take back a change Anki has in its undo list, then read everything again. */
+  const undoNamed = (label: string, what: string) => {
+    setWorking(true)
+    api
+      .undoChange(label)
+      .then(() => {
+        setDone({ text: `Undid: ${what}`, undo: null })
+        setTagsVersion((current) => current + 1)
+        onTagsChange()
+        onChanged()
+      })
+      .catch((failure: unknown) => setDone({ text: errorMessage(failure), undo: null }))
+      .finally(() => setWorking(false))
+  }
+  const report = ({ text, undo }: Outcome) =>
+    setDone({ text, undo: undo === null ? null : () => undoNamed(undo, text) })
+  const fail = (failure: unknown) => setDone({ text: errorMessage(failure), undo: null })
+
+  const toggleRows = (rows: readonly CardGroup[]) => {
+    if (rows.length === 0 || working) return
+    const on = rows.every(allOff)
+    switchRows(on ? rows : rows.filter((group) => !allOff(group)), on, '', false)
+  }
+  const quickTag = (rows: readonly CardGroup[], tag: string) => {
+    const noteIds = noteIdsOf(rows)
+    if (noteIds.length > MAX_TAG_NOTES) {
+      setDone({ text: `Tag up to ${formatCount(MAX_TAG_NOTES)} notes at a time.`, undo: null })
+      return
+    }
+    setWorking(true)
+    api
+      .editTags(noteIds, [tag], [])
+      .then((reply) => {
+        onTagUsed(tag)
+        setTagsVersion((current) => current + 1)
+        onTagsChange()
+        report({
+          text: `Tagged ${counted(noteIds.length, 'note', 'notes')} "${tag}".`,
+          undo: reply.undo,
+        })
+      })
+      .catch(fail)
+      .finally(() => setWorking(false))
+  }
+  const editInAnki = (rows: readonly CardGroup[]) => {
+    api.openBrowser(noteIdsOf(rows).slice(0, MAX_NOTES_IN_BROWSER)).catch(fail)
+  }
+  const ask = (kind: RowDialog['kind'], rows: CardGroup[]) => {
+    if (rows.length > 0) setDialog({ kind, rows })
+  }
+
+  const openMenu = (rows: CardGroup[], at: MenuPoint, opener: HTMLElement) => {
+    if (rows.length === 0) return
+    menuOpener.current = opener
+    setMenu({ at, rows })
+  }
+  const closeMenu = useCallback(() => {
+    setMenu(null)
+    if (menuOpener.current?.isConnected) menuOpener.current.focus()
+  }, [])
+  const itemsFor = (rows: CardGroup[]): MenuItem[] => {
+    const [first] = rows
+    const single = rows.length === 1 && first !== undefined ? first : null
+    const on = rows.every(allOff)
+    const items: MenuItem[] = [
+      {
+        key: 'switch',
+        label: on ? 'Turn on' : 'Turn off',
+        icon: on ? 'play' : 'pause',
+        hint: 'S',
+        disabled: working,
+        onSelect: () => toggleRows(rows),
+      },
+      {
+        key: 'tags',
+        label: 'Tags…',
+        icon: 'label',
+        hint: 'T',
+        separated: true,
+        onSelect: () => ask('tags', rows),
+      },
+      ...recentTags.slice(0, MAX_QUICK_TAGS).map((tag): MenuItem => ({
+        key: `tag:${tag}`,
+        label: `Tag "${tag}"`,
+        icon: 'add',
+        disabled: working,
+        onSelect: () => quickTag(rows, tag),
+      })),
+      {
+        key: 'move',
+        label: 'Move to a deck…',
+        icon: 'folder',
+        hint: 'M',
+        onSelect: () => ask('move', rows),
+      },
+      {
+        key: 'edit',
+        label: 'Edit in Anki',
+        icon: 'edit',
+        hint: 'E',
+        separated: true,
+        onSelect: () => editInAnki(rows),
+      },
+    ]
+    if (single !== null) {
+      items.push(
+        {
+          key: 'copy',
+          label: 'Copy text',
+          icon: 'text',
+          disabled: rowText(single) === '',
+          onSelect: () => {
+            copyText(rowText(single))
+              .then(() => setDone({ text: 'Copied the card’s text.', undo: null }))
+              .catch(fail)
+          },
+        },
+        {
+          key: 'deck',
+          label: 'Go to its deck',
+          icon: 'arrow',
+          onSelect: () => onOpenDeck(single.deck),
+        },
+        {
+          key: 'pick',
+          label: picked.has(single.key) ? 'Deselect' : 'Select',
+          icon: 'check',
+          hint: 'X',
+          onSelect: () => pick(single.key, false),
+        },
+      )
+    } else {
+      items.push({
+        key: 'clear',
+        label: 'Clear the selection',
+        icon: 'close',
+        hint: 'Esc',
+        onSelect: () => setPicked(new Set()),
+      })
+    }
+    items.push({
+      key: 'delete',
+      label: 'Delete…',
+      icon: 'delete',
+      hint: 'Del',
+      danger: true,
+      separated: true,
+      onSelect: () => ask('delete', rows),
+    })
+    return items
+  }
+
+  /** Keys for going through the list. They only act while a card's own line has focus. */
+  const keys = (event: KeyboardEvent<HTMLElement>) => {
+    const head = (event.target as HTMLElement).closest<HTMLElement>('.ls-card-head')
+    const key = head?.dataset.key
+    if (head === null || key === undefined || event.altKey) return
+    const rows = rowsFor(key)
+    const handled = () => event.preventDefault()
+    if (event.metaKey || event.ctrlKey) {
+      if (event.key.toLowerCase() !== 'a') return
+      handled()
+      setPicked(new Set(results.groups.map((group) => group.key)))
+      return
+    }
+    const step = (by: number) => {
+      const heads = [...(list.current?.querySelectorAll<HTMLElement>('.ls-card-summary') ?? [])]
+      const at = heads.findIndex((each) => head.contains(each))
+      heads[at + by]?.focus()
+      handled()
+    }
+    switch (event.key.length === 1 ? event.key.toLowerCase() : event.key) {
+      case 'ArrowDown':
+      case 'j':
+        return step(1)
+      case 'ArrowUp':
+      case 'k':
+        return step(-1)
+      case 'x':
+        handled()
+        return pick(key, event.shiftKey)
+      case 's':
+        handled()
+        return toggleRows(rows)
+      case 't':
+        handled()
+        return ask('tags', rows)
+      case 'm':
+        handled()
+        return ask('move', rows)
+      case 'e':
+        handled()
+        return editInAnki(rows)
+      case 'Delete':
+      case 'Backspace':
+        handled()
+        return ask('delete', rows)
+      case '.': {
+        handled()
+        const opener = head.querySelector<HTMLElement>('.ls-card-summary') ?? head
+        return openMenu(rows, menuPoint({ clientX: 0, clientY: 0 }, head), opener)
+      }
+      case '/':
+        handled()
+        return document.getElementById('ls-card-search')?.focus()
+      case '?':
+        handled()
+        return setHelpOpen(true)
+      case 'Escape':
+        if (picked.size > 0) setPicked(new Set())
+        return undefined
+      default:
+        return undefined
+    }
+  }
+
   const scopeLine =
     scope === null ? null : (
       <p className="ls-tree-note ls-scope-note">
@@ -849,6 +1235,21 @@ function Results({
     return (
       <>
         {scopeLine}
+        {done !== null && (
+          <p className="ls-tree-note ls-done-note">
+            <span role="status">{done.text}</span>
+            {done.undo !== null && (
+              <button
+                type="button"
+                className="ls-btn ls-btn-ghost ls-btn-small"
+                disabled={working}
+                onClick={done.undo}
+              >
+                Undo
+              </button>
+            )}
+          </p>
+        )}
         <p className="ls-empty" role="status">
           No cards here match. Clear the search, or choose All for each filter.
         </p>
@@ -856,8 +1257,20 @@ function Results({
     )
   }
   const everyPicked = chosen.length === shown
+  const finish = (outcome: Outcome | null, changed: 'cards' | 'tags') => {
+    setDialog(null)
+    if (outcome === null) return
+    report(outcome)
+    if (changed === 'tags') {
+      setTagsVersion((current) => current + 1)
+      onTagsChange()
+    } else {
+      setPicked(new Set())
+      onChanged()
+    }
+  }
   return (
-    <section aria-label="Results">
+    <section ref={list} aria-label="Results" onKeyDown={keys}>
       {scopeLine}
       <p className="ls-result-count" role="status">
         {shown === results.totalGroups ? (
@@ -881,6 +1294,27 @@ function Results({
           Only the first 5,000 matching notes were searched. Add words to narrow it down.
         </p>
       )}
+      <details
+        className="ls-disclosure ls-shortcuts"
+        open={helpOpen}
+        onToggle={(event) => setHelpOpen(event.currentTarget.open)}
+      >
+        <summary>Right-click and shortcuts</summary>
+        <p className="ls-hint">
+          Right-click a card for its menu. With a card in focus, these keys do the same. On a
+          selected card they act on the whole selection.
+        </p>
+        <dl className="ls-shortcut-list">
+          {SHORTCUTS.map((each) => (
+            <div key={each.keys}>
+              <dt>
+                <kbd>{each.keys}</kbd>
+              </dt>
+              <dd>{each.does}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
       <label className="ls-select-all">
         <input
           type="checkbox"
@@ -918,14 +1352,9 @@ function Results({
                 open={openKey === group.key}
                 restores={restores}
                 picked={picked.has(group.key)}
-                onPick={() =>
-                  setPicked((previous) => {
-                    const next = new Set(previous)
-                    if (next.has(group.key)) next.delete(group.key)
-                    else next.add(group.key)
-                    return next
-                  })
-                }
+                tagsVersion={tagsVersion}
+                onPick={(range) => pick(group.key, range)}
+                onMenu={(at, opener) => openMenu(rowsFor(group.key), at, opener)}
                 onToggle={() => setOpenKey(openKey === group.key ? null : group.key)}
                 onChange={(changed) => onGroupsChange([changed])}
                 onTagsChange={onTagsChange}
@@ -962,6 +1391,18 @@ function Results({
           </button>
           <button
             type="button"
+            className="ls-btn ls-btn-secondary ls-btn-small"
+            aria-haspopup="menu"
+            onClick={(event) => {
+              const box = event.currentTarget.getBoundingClientRect()
+              openMenu(chosen, { x: box.left, y: box.top - 8 }, event.currentTarget)
+            }}
+          >
+            <Icon name="more" />
+            More
+          </button>
+          <button
+            type="button"
             className="ls-btn ls-btn-primary ls-btn-small"
             disabled={working}
             onClick={() =>
@@ -976,6 +1417,34 @@ function Results({
             Turn {counted(chosenCards, 'card', 'cards')} {turnOn ? 'on' : 'off'}
           </button>
         </div>
+      )}
+      {menu !== null && (
+        <Menu
+          label={`Actions for ${rowsLabel(menu.rows)}`}
+          title={
+            menu.rows.length === 1
+              ? rowsLabel(menu.rows)
+              : `${rowsLabel(menu.rows)} · ${counted(cardIdsOf(menu.rows).length, 'card', 'cards')}`
+          }
+          items={itemsFor(menu.rows)}
+          at={menu.at}
+          onClose={closeMenu}
+        />
+      )}
+      {dialog?.kind === 'tags' && (
+        <TagsDialog
+          api={api}
+          rows={dialog.rows}
+          recent={recentTags}
+          onTagUsed={onTagUsed}
+          onDone={(outcome) => finish(outcome, 'tags')}
+        />
+      )}
+      {dialog?.kind === 'move' && (
+        <MoveDialog api={api} rows={dialog.rows} onDone={(outcome) => finish(outcome, 'cards')} />
+      )}
+      {dialog?.kind === 'delete' && (
+        <DeleteDialog api={api} rows={dialog.rows} onDone={(outcome) => finish(outcome, 'cards')} />
       )}
     </section>
   )

@@ -2875,3 +2875,269 @@ body.reduce-motion .ls-app *::after {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ── Right-click menus, their dialogs, and the keys that go with them ── */
+
+.ls-app .ls-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 232px;
+  max-width: min(340px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-panel);
+  color: var(--color-text);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-menu-title {
+  margin: 0;
+  padding: 6px 10px 8px;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--t-micro);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ls-app .ls-menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-input);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ls-app .ls-menu-item:hover:not(:disabled),
+.ls-app .ls-menu-item:focus-visible {
+  outline: none;
+  background: var(--color-primary-tint);
+}
+
+.ls-app .ls-menu-item:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* A new group of actions: a hairline above it. */
+.ls-app .ls-menu-separated {
+  margin-top: 13px;
+}
+
+.ls-app .ls-menu-separated::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  right: 4px;
+  left: 4px;
+  height: 1px;
+  background: var(--color-border);
+}
+
+.ls-app .ls-menu-icon {
+  display: inline-flex;
+  flex: none;
+  width: 20px;
+  color: var(--color-text-secondary);
+}
+
+.ls-app .ls-menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ls-app kbd {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+  font: 500 var(--t-micro) var(--font-mono);
+  white-space: nowrap;
+}
+
+.ls-app .ls-menu-hint {
+  flex: none;
+  padding: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  font-weight: 400;
+}
+
+.ls-app .ls-menu-danger,
+.ls-app .ls-menu-danger .ls-menu-icon {
+  color: var(--color-danger);
+}
+
+.ls-app .ls-menu-danger:hover:not(:disabled),
+.ls-app .ls-menu-danger:focus-visible {
+  background: var(--color-danger-tint);
+}
+
+.ls-app .ls-btn-danger {
+  background: var(--color-danger);
+  color: var(--white);
+}
+
+.ls-app .ls-btn-danger:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.night-mode .ls-app .ls-btn-danger {
+  color: var(--color-on-primary);
+}
+
+.ls-app .ls-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(16px, 10vh, 96px) 16px 16px;
+  overflow-y: auto;
+  background: rgb(14 18 21 / 0.42);
+}
+
+.ls-app .ls-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(520px, 100%);
+  padding: 20px 24px 22px;
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-panel);
+  color: var(--color-text-body);
+}
+
+.ls-app .ls-dialog:focus {
+  outline: none;
+}
+
+.ls-app .ls-dialog p {
+  margin: 0;
+}
+
+.ls-app .ls-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ls-app .ls-dialog-head .ls-h2 {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.ls-app .ls-dialog-close,
+.ls-app .ls-card-more {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.ls-app .ls-dialog-close:hover,
+.ls-app .ls-card-more:hover,
+.ls-app .ls-card-more[aria-expanded='true'] {
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+}
+
+.ls-app .ls-card-more {
+  margin-right: 10px;
+}
+
+.ls-app .ls-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.ls-app .ls-dialog-tags {
+  display: flex;
+  flex-direction: column;
+  max-height: 40vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.ls-app .ls-dialog-tags li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 40px;
+}
+
+.ls-app .ls-dialog-tag-name {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+/* A selected card keeps a tint, so a menu's "3 selected" can be seen in the list. */
+.ls-app .ls-card-row.ls-picked > .ls-card-head {
+  background: var(--color-primary-tint);
+}
+
+.ls-app .ls-shortcut-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 4px 24px;
+  margin: 10px 0 0;
+}
+
+.ls-app .ls-shortcut-list > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 28px;
+}
+
+.ls-app .ls-shortcut-list dt {
+  flex: none;
+  min-width: 96px;
+  margin: 0;
+}
+
+.ls-app .ls-shortcut-list dd {
+  margin: 0;
+  font-size: var(--t-small);
+}
+
+/* A narrow window has no room for the button; right-click and the keys still open the menu. */
+@media (max-width: 640px) {
+  .ls-app .ls-card-more {
+    display: none;
+  }
+}

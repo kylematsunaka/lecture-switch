@@ -1,9 +1,10 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import type { Api } from '../api'
 import { LoadError, Message, SkeletonRows } from '../controls'
 import { tagPath } from '../format'
 import { Icon } from '../Icon'
 import { deckPath } from '../labels'
+import type { MenuPoint } from '../Menu'
 import type { CardGroup, CardLine, CardState, GroupDetail, GroupShape } from '../types'
 import { errorMessage, useLoad } from '../useLoad'
 
@@ -113,7 +114,9 @@ export function GroupRow({
   open,
   restores = false,
   picked = false,
+  tagsVersion = 0,
   onPick,
+  onMenu,
   onToggle,
   onChange,
   onTagsChange,
@@ -125,7 +128,12 @@ export function GroupRow({
   restores?: boolean
   /** Ticked for the selection bar; no box is shown without `onPick`. */
   picked?: boolean
-  onPick?: () => void
+  /** Bumped when the row's tags were changed from outside it, so an opened row reads them again. */
+  tagsVersion?: number
+  /** `range` is true when Shift was held: select everything from the last pick to here. */
+  onPick?: (range: boolean) => void
+  /** Open this row's menu at a point; `opener` gets focus back when it closes. */
+  onMenu?: (at: MenuPoint, opener: HTMLElement) => void
   onToggle: () => void
   onChange: (group: CardGroup) => void
   /** Tags changed, so tag folders and their counts are out of date. */
@@ -137,6 +145,7 @@ export function GroupRow({
   const allOff = (group.states.suspended ?? 0) === total
   const status = groupStatus(group)
   const detailId = `ls-group-${group.key.replace(/[^\w-]/g, '_')}`
+  const summary = useRef<HTMLButtonElement>(null)
 
   const act = (work: Promise<unknown>) => {
     setBusy(true)
@@ -149,19 +158,37 @@ export function GroupRow({
   }
 
   return (
-    <li className="ls-row ls-card-row">
-      <div className="ls-card-head">
+    <li
+      className={`ls-row ls-card-row${picked ? ' ls-picked' : ''}`}
+      onContextMenu={(event) => {
+        // With text selected, the right-click is for copying it: leave it to the window.
+        if (onMenu === undefined || (window.getSelection()?.toString() ?? '') !== '') return
+        event.preventDefault()
+        const opener = summary.current ?? event.currentTarget
+        // A menu asked for from the keyboard has no pointer: open it under the row's first line.
+        const box = opener.getBoundingClientRect()
+        const at =
+          event.clientX !== 0 || event.clientY !== 0
+            ? { x: event.clientX, y: event.clientY }
+            : { x: box.left + 40, y: box.bottom - 6 }
+        onMenu(at, opener)
+      }}
+    >
+      <div className="ls-card-head" data-key={group.key}>
         {onPick !== undefined && (
           <label className="ls-card-pick">
             <input
               type="checkbox"
               checked={picked}
               aria-label={`Select: ${groupTitle(group)}`}
-              onChange={onPick}
+              onChange={(event) =>
+                onPick(event.nativeEvent instanceof MouseEvent && event.nativeEvent.shiftKey)
+              }
             />
           </label>
         )}
         <button
+          ref={summary}
           type="button"
           className="ls-card-summary"
           aria-expanded={open}
@@ -185,12 +212,27 @@ export function GroupRow({
             <span className={`ls-chip ls-chip-${status.tone}`}>{status.label}</span>
           )}
         </button>
+        {onMenu !== undefined && (
+          <button
+            type="button"
+            className="ls-card-more"
+            aria-haspopup="menu"
+            aria-label={`Actions for ${groupTitle(group)}`}
+            onClick={(event) => {
+              const box = event.currentTarget.getBoundingClientRect()
+              onMenu({ x: box.left, y: box.bottom + 4 }, event.currentTarget)
+            }}
+          >
+            <Icon name="more" />
+          </button>
+        )}
       </div>
       <div id={detailId} className="ls-card-detail" hidden={!open}>
         {open && (
           <Opened
             api={api}
             group={group}
+            tagsVersion={tagsVersion}
             busy={busy}
             onAct={act}
             onChange={onChange}
@@ -226,6 +268,7 @@ export function GroupRow({
 function Opened({
   api,
   group,
+  tagsVersion,
   busy,
   onAct,
   onChange,
@@ -233,6 +276,7 @@ function Opened({
 }: {
   api: Api
   group: CardGroup
+  tagsVersion: number
   busy: boolean
   onAct: (work: Promise<unknown>) => void
   onChange: (group: CardGroup) => void
@@ -240,7 +284,10 @@ function Opened({
 }) {
   const noteIds = group.noteIds.slice(0, MAX_NOTES_IN_DETAIL)
   const cardIds = group.cardIds.length <= MAX_CARDS_PER_CALL ? group.cardIds : null
-  const detail = useLoad(() => api.groupDetail(noteIds, cardIds), `detail:${group.key}`)
+  const detail = useLoad(
+    () => api.groupDetail(noteIds, cardIds),
+    `detail:${group.key}:${tagsVersion}`,
+  )
 
   if (detail.state.status === 'loading') return <SkeletonRows rows={2} label="Opening the card" />
   if (detail.state.status === 'error') {

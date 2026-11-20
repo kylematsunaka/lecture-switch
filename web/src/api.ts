@@ -8,12 +8,16 @@ import type {
   CurriculumData,
   DeckTreeData,
   DecksData,
+  DeleteResult,
   GroupDetail,
   GroupFoldersData,
   GroupingsData,
   GroupKindFilter,
   GroupResults,
   HomeData,
+  MoveResult,
+  NoteCounts,
+  NoteTags,
   Pace,
   PackData,
   PictureInput,
@@ -21,6 +25,7 @@ import type {
   SearchActionResult,
   SearchScope,
   SwitchResult,
+  TagEdit,
   TagTreeData,
 } from './types'
 
@@ -71,7 +76,16 @@ export interface Api {
   groupDetail: (noteIds: number[], cardIds: number[] | null) => Promise<GroupDetail>
   tagTree: () => Promise<TagTreeData>
   switchTag: (tag: string, on: boolean) => Promise<{ changed: number }>
-  editTags: (noteIds: number[], add: string[], remove: string[]) => Promise<{ tags: string[] }>
+  editTags: (noteIds: number[], add: string[], remove: string[]) => Promise<TagEdit>
+  /** The tags on these notes, each with how many of them carry it. */
+  noteTags: (noteIds: number[]) => Promise<NoteTags>
+  /** What deleting these notes would remove. */
+  noteCounts: (noteIds: number[]) => Promise<NoteCounts>
+  /** Deletes notes and every card made from them. One undo step in Anki. */
+  deleteNotes: (noteIds: number[]) => Promise<DeleteResult>
+  moveCards: (cardIds: number[], deckId: number) => Promise<MoveResult>
+  /** Takes back the change called `label`, if nothing else has changed since. */
+  undoChange: (label: string) => Promise<unknown>
   checkUp: () => Promise<CheckUp>
   cleanUp: () => Promise<CleanResult>
   restoreCards: (cardIds: number[]) => Promise<{ restored: number }>
@@ -122,6 +136,11 @@ export function createApi(bridge: Bridge): Api {
     tagTree: () => bridge.call('tagTree'),
     switchTag: (tag, on) => bridge.call('switchTag', { tag, on }),
     editTags: (noteIds, add, remove) => bridge.call('editTags', { noteIds, add, remove }),
+    noteTags: (noteIds) => bridge.call('noteTags', { noteIds }),
+    noteCounts: (noteIds) => bridge.call('noteCounts', { noteIds }),
+    deleteNotes: (noteIds) => bridge.call('deleteNotes', { noteIds }),
+    moveCards: (cardIds, deckId) => bridge.call('moveCards', { cardIds, deckId }),
+    undoChange: (label) => bridge.call('undoChange', { label }),
     checkUp: () => bridge.call('checkUp'),
     cleanUp: () => bridge.call('cleanUp'),
     restoreCards: (cardIds) => bridge.call('restoreCards', { cardIds }),

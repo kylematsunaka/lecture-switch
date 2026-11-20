@@ -30,6 +30,8 @@ export type FolderOpen = (typeof FOLDER_OPEN)[number]
 export const BACKGROUNDS = ['mist', 'paper', 'slate', 'graphite'] as const
 export type Background = (typeof BACKGROUNDS)[number]
 export const MAX_RECENT_DECKS = 3
+export const MAX_RECENT_TAGS = 4
+export const MAX_TAG_CHARS = 100
 /** The ways the Cards tab files cards into folders. */
 export const BROWSE_BY = ['week', 'deck', 'tag'] as const
 export type BrowseBy = (typeof BROWSE_BY)[number]
@@ -92,6 +94,8 @@ export interface Prefs {
   addDeckId: number | null
   /** Decks cards were last added to, newest first. */
   recentDecks: number[]
+  /** Tags last added from the Cards tab, newest first: one click in a card's menu. */
+  recentTags: string[]
   pictureSide: PictureSide
 }
 
@@ -109,6 +113,7 @@ export const DEFAULT_PREFS: Prefs = {
   addKind: 'basic',
   addDeckId: null,
   recentDecks: [],
+  recentTags: [],
   pictureSide: 'front',
 }
 
@@ -186,6 +191,14 @@ export function withFolderChoice(
   return grouping === null ? rest : { ...rest, [key]: grouping }
 }
 
+/** The newest tag first, no repeats whatever the case, at most MAX_RECENT_TAGS. */
+export function rememberTag(recent: readonly string[], tag: string): string[] {
+  const name = tag.trim()
+  if (name === '' || name.length > MAX_TAG_CHARS) return [...recent]
+  const lower = name.toLowerCase()
+  return [name, ...recent.filter((each) => each.toLowerCase() !== lower)].slice(0, MAX_RECENT_TAGS)
+}
+
 /** The newest choice first, no repeats, at most MAX_RECENT_DECKS. */
 export function rememberDeck(recent: readonly number[], deckId: number): number[] {
   return [deckId, ...recent.filter((id) => id !== deckId)].slice(0, MAX_RECENT_DECKS)
@@ -218,6 +231,9 @@ export function normalizePrefs(raw: unknown): Prefs {
     addKind: isOneOf(CARD_KINDS, record.addKind) ? record.addKind : DEFAULT_PREFS.addKind,
     addDeckId: deckIdOrNull(record.addDeckId),
     recentDecks: [...new Set(recent)].slice(0, MAX_RECENT_DECKS),
+    recentTags: (Array.isArray(record.recentTags) ? record.recentTags : [])
+      .filter((tag): tag is string => textOrNull(tag, MAX_TAG_CHARS) !== null)
+      .reduceRight<string[]>((kept, tag) => rememberTag(kept, tag), []),
     pictureSide: isOneOf(PICTURE_SIDES, record.pictureSide) ? record.pictureSide : 'front',
   }
 }

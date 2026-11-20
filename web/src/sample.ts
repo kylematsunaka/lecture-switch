@@ -463,6 +463,8 @@ const pause = <T>(value: T): Promise<T> =>
 
 export function createSampleApi(data: SampleData = sampleData()): Api {
   let nextNote = 1000
+  // The last change that can be taken back, the way Anki keeps one undo list.
+  let undoStep: { label: string; restore: () => void } | null = null
   const paces = new Map<number, Pace>()
   const entries = () => deckEntries(data.decks)
   const decksData = (): DecksData => ({
@@ -834,8 +836,96 @@ export function createSampleApi(data: SampleData = sampleData()): Api {
       }),
     editTags: (noteIds, add, remove) => {
       const keys = keysWithNotes(noteIds)
+      const before = data.tags
       retag(keys, add, remove)
-      return pause({ tags: [...new Set(keys.flatMap((key) => data.tags[key] ?? []))].sort() })
+      undoStep = {
+        label: 'Change tags',
+        restore: () => {
+          data.tags = before
+        },
+      }
+      return pause({
+        tags: [...new Set(keys.flatMap((key) => data.tags[key] ?? []))].sort(),
+        undo: undoStep.label,
+      })
+    },
+    noteTags: (noteIds) => {
+      const groups = keysWithNotes(noteIds)
+        .map(groupOf)
+        .filter((each) => each !== undefined)
+      const counts = new Map<string, number>()
+      for (const each of groups) {
+        for (const tag of data.tags[each.key] ?? []) {
+          counts.set(tag, (counts.get(tag) ?? 0) + each.noteIds.length)
+        }
+      }
+      return pause({
+        notes: groups.reduce((sum, each) => sum + each.noteIds.length, 0),
+        tags: [...counts.entries()]
+          .map(([name, notes]) => ({ name, notes }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      })
+    },
+    noteCounts: (noteIds) => {
+      const groups = keysWithNotes(noteIds)
+        .map(groupOf)
+        .filter((each) => each !== undefined)
+      return pause({
+        notes: groups.reduce((sum, each) => sum + each.noteIds.length, 0),
+        cards: cardsOf(groups),
+      })
+    },
+    deleteNotes: (noteIds) => {
+      const keys = keysWithNotes(noteIds)
+      const gone = data.groups.filter((each) => keys.includes(each.key))
+      if (gone.length === 0) {
+        return Promise.reject(new BridgeFailure('ActionError', 'Those cards are already gone.'))
+      }
+      const before = data.groups
+      const notes = gone.reduce((sum, each) => sum + each.noteIds.length, 0)
+      data.groups = data.groups.filter((each) => !keys.includes(each.key))
+      undoStep = {
+        label: `Delete ${notes} ${notes === 1 ? 'note' : 'notes'}`,
+        restore: () => {
+          data.groups = before
+        },
+      }
+      return pause({ notes, cards: cardsOf(gone), undo: undoStep.label })
+    },
+    moveCards: (cardIds, deckId) => {
+      const deck = data.decks.find((each) => each.id === deckId)
+      if (deck === undefined) {
+        return Promise.reject(new BridgeFailure('ActionError', 'No such deck.'))
+      }
+      const before = data.groups
+      let moved = 0
+      data.groups = data.groups.map((each) => {
+        if (!each.cardIds.some((id) => cardIds.includes(id)) || each.deck === deck.name) {
+          return each
+        }
+        moved += each.cardIds.length
+        return { ...each, deck: deck.name }
+      })
+      undoStep = {
+        label: `Move cards to ${deck.name.split('::').at(-1) ?? deck.name}`,
+        restore: () => {
+          data.groups = before
+        },
+      }
+      return pause({ moved, deckName: deck.name, undo: undoStep.label })
+    },
+    undoChange: (label) => {
+      if (undoStep === null || undoStep.label !== label) {
+        return Promise.reject(
+          new BridgeFailure(
+            'ActionError',
+            "Something else changed after that, so it can't be undone from here.",
+          ),
+        )
+      }
+      undoStep.restore()
+      undoStep = null
+      return pause({})
     },
     checkUp: () => pause(checkUp()),
     cleanUp: () => {

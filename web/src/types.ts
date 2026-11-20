@@ -113,6 +113,34 @@ export interface TagTreeData {
   tags: TagEntry[]
 }
 
+/** Notes that exist among the ones asked about, and every card made from them. */
+export interface NoteCounts {
+  notes: number
+  cards: number
+}
+
+/** The tags on a set of notes, each with how many of the notes carry it. */
+export interface NoteTags {
+  notes: number
+  tags: { name: string; notes: number }[]
+}
+
+/** A change that can be taken back: `undo` names it in Anki's undo list. */
+export interface Undoable {
+  undo: string
+}
+
+export interface DeleteResult extends NoteCounts, Undoable {}
+
+export interface MoveResult extends Undoable {
+  moved: number
+  deckName: string
+}
+
+export interface TagEdit extends Undoable {
+  tags: string[]
+}
+
 export const GROUP_SHAPES = ['front-back', 'both-ways', 'many-ways', 'cloze', 'picture'] as const
 export type GroupShape = (typeof GROUP_SHAPES)[number]
 

@@ -10,7 +10,7 @@ import pytest
 from anki.collection import Collection
 from anki.notes import Note
 
-from helpers import add_basic, card_ids, deck_id
+from helpers import add_basic, add_note, card_ids, deck_id
 from lecture_switch import bridge
 from lecture_switch.adding import AddError
 from lecture_switch.bridge import (
@@ -302,7 +302,7 @@ class TestTagMessages:
         _, edited = run_op(
             collection, request("editTags", noteIds=[note.id], add=["Anatomy::Back"], remove=[])
         )
-        assert edited == {"tags": ["Anatomy::Back"]}
+        assert edited == {"tags": ["Anatomy::Back"], "undo": "Change tags"}
 
         tree = run_sync(collection, request("tagTree"))
         assert tree["tags"] == [
@@ -591,3 +591,64 @@ class TestGroupingMessages:
                 collection,
                 request("switchFolder", deckId=deck, grouping="added", path=[], on=False),
             )
+
+
+class TestCardActionMessages:
+    def test_count_delete_and_undo(self, collection: Collection) -> None:
+        both = add_note(
+            collection, "Basic (and reversed card)", "Deck", {"Front": "one", "Back": "two"}
+        )
+        kept = add_basic(collection, "kept", "back", "Deck")
+        ids = [both.id, 987654321]
+
+        assert run_sync(collection, request("noteCounts", noteIds=ids)) == {"notes": 1, "cards": 2}
+
+        _, deleted = run_op(collection, request("deleteNotes", noteIds=ids))
+        assert deleted == {"notes": 1, "cards": 2, "undo": "Delete 1 note"}
+        assert collection.find_notes("") == [kept.id]
+
+        _, undone = run_op(collection, request("undoChange", label="Delete 1 note"))
+        assert undone == {}
+        assert sorted(collection.find_notes("")) == sorted([both.id, kept.id])
+
+    def test_move_reports_the_deck(self, collection: Collection) -> None:
+        note = add_basic(collection, "front", "back", "Deck")
+        target = deck_id_or_create(collection, "Anatomy::Back")
+        _, moved = run_op(
+            collection,
+            request(
+                "moveCards",
+                cardIds=[int(card) for card in card_ids(collection, note)],
+                deckId=target,
+            ),
+        )
+        assert moved == {"moved": 1, "deckName": "Anatomy::Back", "undo": "Move cards to Back"}
+
+    def test_note_tags_counts_each_tag(self, collection: Collection) -> None:
+        first = add_basic(collection, "one", "back", "Deck")
+        second = add_basic(collection, "two", "back", "Deck")
+        run_op(collection, request("editTags", noteIds=[first.id, second.id], add=["Shared"]))
+        run_op(collection, request("editTags", noteIds=[first.id], add=["Only_one"]))
+
+        found = run_sync(collection, request("noteTags", noteIds=[first.id, second.id]))
+
+        assert found == {
+            "notes": 2,
+            "tags": [{"name": "Only_one", "notes": 1}, {"name": "Shared", "notes": 2}],
+        }
+
+    @pytest.mark.parametrize(
+        ("message", "args"),
+        [
+            ("deleteNotes", {"noteIds": []}),
+            ("deleteNotes", {"noteIds": list(range(1, 1002))}),
+            ("moveCards", {"cardIds": [1], "deckId": 0}),
+            ("moveCards", {"cardIds": [], "deckId": 1}),
+            ("undoChange", {"label": "x" * 201}),
+        ],
+    )
+    def test_refuses_malformed_requests(
+        self, collection: Collection, message: str, args: dict[str, Any]
+    ) -> None:
+        with pytest.raises(BridgeError):
+            run_op(collection, request(message, **args))

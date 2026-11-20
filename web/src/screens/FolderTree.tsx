@@ -5,6 +5,7 @@ import { activeChoice, isPlain } from '../filing'
 import { foldersAt, type Folder, type FolderSection, type Sources } from '../folders'
 import { breakable, formatCount } from '../format'
 import { Icon } from '../Icon'
+import type { MenuPoint } from '../Menu'
 import type { Place, Prefs } from '../storage'
 import { pathTo, type DeckTree } from '../tree'
 import type { GroupingsData } from '../types'
@@ -103,6 +104,8 @@ interface Shared {
   onFold: (key: string) => void
   onSelect: (folder: Folder, depth: number) => void
   onToggle: (folder: Folder, on: boolean) => void
+  /** Open a folder's menu at a point; `opener` gets focus back when it closes. */
+  onMenu?: (folder: Folder, at: MenuPoint, opener: HTMLElement) => void
 }
 
 /**
@@ -203,6 +206,19 @@ function Node({ folder, depth, ...shared }: Shared & { folder: Folder; depth: nu
         className={`ls-tree-row ls-ftree-row${folder.inside !== null ? ' ls-tree-folder' : ''}${off ? ' ls-off' : ''}`}
         data-depth={Math.min(depth, 3)}
         style={{ paddingLeft: 4 + depth * INDENT }}
+        onContextMenu={(event) => {
+          if (shared.onMenu === undefined) return
+          event.preventDefault()
+          const row = event.currentTarget
+          const opener = row.querySelector<HTMLElement>('.ls-ftree-open') ?? row
+          // A menu asked for from the keyboard has no pointer: open it under the row.
+          const box = row.getBoundingClientRect()
+          const at =
+            event.clientX !== 0 || event.clientY !== 0
+              ? { x: event.clientX, y: event.clientY }
+              : { x: box.left + 40, y: box.bottom - 6 }
+          shared.onMenu(folder, at, opener)
+        }}
       >
         {expandable ? (
           <button

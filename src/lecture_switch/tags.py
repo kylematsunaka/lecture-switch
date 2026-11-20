@@ -24,6 +24,8 @@ MAX_TAG_CHARS = 100
 MAX_TAGS_PER_EDIT = 20
 MAX_NOTES_PER_EDIT = 5000
 SEPARATOR: Final = "::"
+# The name of a tag edit in Anki's undo list, handed to the screen so it can take one back.
+EDIT_UNDO_LABEL: Final = "Change tags"
 
 
 class TagError(ValueError):
@@ -107,7 +109,7 @@ def edit_tags(
     adding = [clean_tag(tag) for tag in add]
     removing = [clean_tag(tag) for tag in remove]
     ids = [NoteId(note_id) for note_id in note_ids]
-    position = col.add_custom_undo_entry("Change tags")
+    position = col.add_custom_undo_entry(EDIT_UNDO_LABEL)
     if adding:
         col.tags.bulk_add(ids, " ".join(adding))
     if removing:
@@ -130,6 +132,34 @@ def tags_of(col: Collection, note_ids: Sequence[int]) -> tuple[str, ...]:
             for tag in str(tags).split():
                 found.setdefault(tag.casefold(), tag)
     return tuple(found[key] for key in sorted(found))
+
+
+def tag_counts(col: Collection, note_ids: Sequence[int]) -> tuple[int, tuple[tuple[str, int], ...]]:
+    """How many of those notes exist, and each tag on them with how many carry it.
+
+    A tag on every note can be removed from all of them; one on some shows as
+    "on 3 of 8", so retagging a selection starts from what is really there.
+    """
+    if col.db is None:
+        raise RuntimeError("the collection is closed")
+    if not 1 <= len(note_ids) <= MAX_NOTES_PER_EDIT:
+        raise TagError(f"give 1 to {MAX_NOTES_PER_EDIT} notes, got {len(note_ids)}")
+    spelling: dict[str, str] = {}
+    counts: dict[str, int] = {}
+    notes = 0
+    ordered = sorted(set(note_ids))
+    for start in range(0, len(ordered), 500):
+        chunk = ordered[start : start + 500]
+        placeholders = ",".join("?" for _ in chunk)
+        for tags in col.db.list(
+            f"select tags from notes where id in ({placeholders})",  # noqa: S608
+            *chunk,
+        ):
+            notes += 1
+            for key, tag in {tag.casefold(): tag for tag in str(tags).split()}.items():
+                spelling.setdefault(key, tag)
+                counts[key] = counts.get(key, 0) + 1
+    return notes, tuple((spelling[key], counts[key]) for key in sorted(counts))
 
 
 def cards_with_tag(col: Collection, tag: str) -> list[int]:

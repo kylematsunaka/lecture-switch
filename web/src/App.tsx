@@ -10,6 +10,7 @@ import { DecksTab } from './screens/DecksTab'
 import {
   loadPrefs,
   rememberDeck,
+  rememberTag,
   savePrefs,
   TABS,
   withFolderChoice,
@@ -178,6 +179,13 @@ export function App({ api, store }: { api: Api; store: PrefsStore | null }) {
             usu={prefs.usu}
             folderBy={prefs.folderBy}
             folderOpen={prefs.folderOpen}
+            recentTags={prefs.recentTags}
+            onTagUsed={(tag) =>
+              setPrefs((previous) => ({
+                ...previous,
+                recentTags: rememberTag(previous.recentTags, tag),
+              }))
+            }
             onFolderOpenChange={(folderOpen) => updatePrefs({ folderOpen })}
             onQueryChange={(search) => updatePrefs({ search })}
             onPlaceChange={(place) => updatePrefs({ place })}
