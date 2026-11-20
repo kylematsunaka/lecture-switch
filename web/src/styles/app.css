@@ -2796,3 +2796,82 @@ body.reduce-motion .ls-app *::after {
     right: auto;
   }
 }
+
+/* Folder tree rows are one line: the name and its fuller name side by side, the
+   count at the right, the switch last. A long row wraps its count underneath. */
+
+.ls-app .ls-ftree-row {
+  min-height: 40px;
+  padding-right: 8px;
+}
+
+.ls-app .ls-ftree-row[data-depth='0'] {
+  margin-top: 4px;
+}
+
+.ls-app .ls-ftree-row .ls-tree-fold {
+  width: 32px;
+  height: 36px;
+}
+
+.ls-app .ls-ftree-open {
+  min-height: 36px;
+  padding: 2px 6px;
+}
+
+.ls-app .ls-ftree-open .ls-row-text {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+}
+
+.ls-app .ls-ftree-open .ls-item-names {
+  /* Below this width the count drops to its own line instead of squeezing the name. */
+  flex: 1 1 150px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+
+.ls-app .ls-ftree-open .ls-item-sub,
+.ls-app .ls-ftree-open .ls-row-meta {
+  font-size: var(--t-micro);
+}
+
+.ls-app .ls-ftree-open .ls-row-meta {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* The word beside the switch is only needed when a folder is partly on. */
+.ls-app .ls-ftree-row .ls-deck-switch:not([data-state='mixed']) .ls-switch-detail {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.ls-app .ls-ftree-row .ls-switch-detail {
+  font-size: var(--t-micro);
+}
+
+.ls-app .ls-ftree-row .ls-switch-button {
+  min-height: 36px;
+}
+
+.ls-app .ls-ftree-open .ls-item-title {
+  flex-wrap: nowrap;
+}
+
+/* The fuller name is cut short rather than wrapped; the folder's header shows it whole. */
+.ls-app .ls-ftree-open .ls-item-sub {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
