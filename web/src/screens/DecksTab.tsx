@@ -251,111 +251,149 @@ export function DecksTab({
     <>
       <h1 className="ls-h1">Decks</h1>
 
-      <section className="ls-today-strip" aria-labelledby="ls-today-title">
-        <p className="ls-today-total">
-          <span className="ls-today-word" id="ls-today-title">
-            Today
-          </span>
-          <span className="ls-num ls-num-xl">{formatCount(home.dueTotal)}</span>
-          <span className="ls-row-meta">
-            {plural(home.dueTotal, 'card', 'cards')} from {onCount} of {everyLesson.length}{' '}
-            {plural(everyLesson.length, 'lesson', 'lessons')}
-          </span>
-        </p>
-        <dl className="ls-today-parts">
-          <div>
-            <dt>Due</dt>
-            <dd className="ls-num">{formatCount(sum('review'))}</dd>
-          </div>
-          <div>
-            <dt>Learning</dt>
-            <dd className="ls-num">{formatCount(sum('learning'))}</dd>
-          </div>
-          <div>
-            <dt>New</dt>
-            <dd className="ls-num">{formatCount(sum('new'))}</dd>
-          </div>
-        </dl>
-        {home.studiedCards > 0 && (
-          <p className="ls-studied">
-            Studied today: <span className="ls-num">{formatCount(home.studiedCards)}</span>{' '}
-            {plural(home.studiedCards, 'card', 'cards')} in{' '}
-            <span className="ls-num">{home.studiedMinutes}</span> min
-          </p>
-        )}
-      </section>
+      <div className="ls-decks">
+        <div className="ls-decks-side">
+          <section className="ls-now" aria-labelledby="ls-today-title">
+            <div className="ls-now-do">
+              <h2 className="ls-today-word" id="ls-today-title">
+                Today
+              </h2>
+              <p className="ls-now-lead">
+                <span className="ls-num ls-num-xl">{formatCount(home.dueTotal)}</span>
+                <span>{plural(home.dueTotal, 'card', 'cards')} to study now</span>
+              </p>
+              <p className="ls-row-meta">
+                From {onCount} of {everyLesson.length}{' '}
+                {plural(everyLesson.length, 'lesson', 'lessons')} that{' '}
+                {onCount === 1 ? 'is' : 'are'} on.
+              </p>
+              {target !== undefined && target.due > 0 ? (
+                <button
+                  type="button"
+                  className="ls-btn ls-btn-start"
+                  disabled={busy}
+                  onClick={() => run(api.study(target.id))}
+                >
+                  <Icon name="play" />
+                  Start {formatCount(target.due)} {plural(target.due, 'card', 'cards')}
+                  {tree.roots.length > 1 && ` in ${titleOf(target)}`}
+                </button>
+              ) : (
+                <span className="ls-bar-idle">
+                  {onCount === 0 ? 'Turn on a lesson to start' : 'Nothing is due right now'}
+                </span>
+              )}
+            </div>
+            <div className="ls-now-next">
+              <p className="ls-overline">Coming up when you start</p>
+              <dl className="ls-now-parts">
+                <div>
+                  <dd className="ls-num">{formatCount(sum('learning'))}</dd>
+                  <dt>Learning</dt>
+                  <dd className="ls-now-what">Cards you are part-way through</dd>
+                </div>
+                <div>
+                  <dd className="ls-num">{formatCount(sum('review'))}</dd>
+                  <dt>Due</dt>
+                  <dd className="ls-now-what">Reviews scheduled for today</dd>
+                </div>
+                <div>
+                  <dd className="ls-num">{formatCount(sum('new'))}</dd>
+                  <dt>New</dt>
+                  <dd className="ls-now-what">Cards you have not seen yet</dd>
+                </div>
+              </dl>
+              {home.studiedCards > 0 && (
+                <p className="ls-studied">
+                  Done so far today:{' '}
+                  <span className="ls-num">{formatCount(home.studiedCards)}</span>{' '}
+                  {plural(home.studiedCards, 'card', 'cards')} in{' '}
+                  <span className="ls-num">{home.studiedMinutes}</span> min
+                </p>
+              )}
+            </div>
+          </section>
+        </div>
 
-      <div className="ls-toolbar ls-tree-toolbar">
-        <Segmented legend="Show" options={SHOW_CHOICES} value={show} onChange={setShow} />
-        <label className="ls-tree-search">
-          <Icon name="search" />
-          <span className="ls-visually-hidden">Find a lesson</span>
-          <input
-            type="text"
-            placeholder="Find a lesson"
-            value={query}
-            maxLength={100}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          {query !== '' && (
-            <button type="button" aria-label="Clear search" onClick={() => setQuery('')}>
-              <Icon name="close" />
+        <div className="ls-decks-main">
+          <div className="ls-toolbar ls-tree-toolbar">
+            <Segmented legend="Show" options={SHOW_CHOICES} value={show} onChange={setShow} />
+            <label className="ls-tree-search">
+              <Icon name="search" />
+              <span className="ls-visually-hidden">Find a lesson</span>
+              <input
+                type="text"
+                placeholder="Find a lesson"
+                value={query}
+                maxLength={100}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              {query !== '' && (
+                <button type="button" aria-label="Clear search" onClick={() => setQuery('')}>
+                  <Icon name="close" />
+                </button>
+              )}
+            </label>
+            <button
+              type="button"
+              className="ls-btn ls-btn-ghost"
+              onClick={() => run(api.importDeck())}
+            >
+              <Icon name="upload" />
+              Import a deck
             </button>
+          </div>
+
+          {filtering && hidden.length > 0 && (
+            <p className="ls-tree-note">
+              {lessonsWord(hidden.length)} hidden by the {text !== '' ? 'search' : 'Show filter'}.
+              {hiddenOn.length > 0 && ` Still on: ${namesOf(hiddenOn)}.`}
+            </p>
           )}
-        </label>
-        <button type="button" className="ls-btn ls-btn-ghost" onClick={() => run(api.importDeck())}>
-          <Icon name="upload" />
-          Import a deck
-        </button>
+
+          <div className="ls-tree-head" aria-hidden="true">
+            <span className="ls-tree-head-name">Name</span>
+            <span className="ls-tree-num">New</span>
+            <span className="ls-tree-num">Learning</span>
+            <span className="ls-tree-num">Due</span>
+            <span className="ls-tree-state">Study</span>
+          </div>
+
+          <ul className="ls-tree" aria-label="Decks and lessons">
+            {rows.map((row) => (
+              <TreeRow
+                key={`${row.kind}:${row.node.id}`}
+                row={row}
+                busy={busy}
+                onToggle={() => toggle(row)}
+                onFold={() =>
+                  setClosed((previous) => {
+                    const next = new Set(previous)
+                    if (next.has(row.node.id)) next.delete(row.node.id)
+                    else next.add(row.node.id)
+                    return next
+                  })
+                }
+                onStudy={() => run(api.study(row.node.id))}
+                onSeeCards={() => onSeeCards(row.node.id)}
+              />
+            ))}
+          </ul>
+          {rows.length === 0 && (
+            <p className="ls-tree-note">
+              No lessons to list. {text !== '' ? 'Clear the search.' : 'Set Show to All.'}
+            </p>
+          )}
+
+          <details className="ls-tree-about">
+            <summary>What Off does to your cards</summary>
+            <p>
+              Off suspends that lesson&apos;s cards in Anki. On brings them back. Nothing is
+              deleted.
+            </p>
+          </details>
+        </div>
       </div>
-
-      {filtering && hidden.length > 0 && (
-        <p className="ls-tree-note">
-          {lessonsWord(hidden.length)} hidden by the {text !== '' ? 'search' : 'Show filter'}.
-          {hiddenOn.length > 0 && ` Still on: ${namesOf(hiddenOn)}.`}
-        </p>
-      )}
-
-      <div className="ls-tree-head" aria-hidden="true">
-        <span className="ls-tree-head-name">Name</span>
-        <span className="ls-tree-num">New</span>
-        <span className="ls-tree-num">Learning</span>
-        <span className="ls-tree-num">Due</span>
-        <span className="ls-tree-state">Study</span>
-      </div>
-
-      <ul className="ls-tree" aria-label="Decks and lessons">
-        {rows.map((row) => (
-          <TreeRow
-            key={`${row.kind}:${row.node.id}`}
-            row={row}
-            busy={busy}
-            onToggle={() => toggle(row)}
-            onFold={() =>
-              setClosed((previous) => {
-                const next = new Set(previous)
-                if (next.has(row.node.id)) next.delete(row.node.id)
-                else next.add(row.node.id)
-                return next
-              })
-            }
-            onStudy={() => run(api.study(row.node.id))}
-            onSeeCards={() => onSeeCards(row.node.id)}
-          />
-        ))}
-      </ul>
-      {rows.length === 0 && (
-        <p className="ls-tree-note">
-          No lessons to list. {text !== '' ? 'Clear the search.' : 'Set Show to All.'}
-        </p>
-      )}
-
-      <details className="ls-tree-about">
-        <summary>What Off does to your cards</summary>
-        <p>
-          Off suspends that lesson&apos;s cards in Anki. On brings them back. Nothing is deleted.
-        </p>
-      </details>
 
       <div className="ls-bar">
         <p className="ls-bar-text" role={message?.error === true ? 'alert' : 'status'}>
@@ -390,22 +428,6 @@ export function DecksTab({
         >
           Turn all on
         </button>
-        {target !== undefined && target.due > 0 ? (
-          <button
-            type="button"
-            className="ls-btn ls-btn-start"
-            disabled={busy}
-            onClick={() => run(api.study(target.id))}
-          >
-            <Icon name="play" />
-            Start {formatCount(target.due)} {plural(target.due, 'card', 'cards')}
-            {tree.roots.length > 1 && ` in ${titleOf(target)}`}
-          </button>
-        ) : (
-          <span className="ls-bar-idle">
-            {onCount === 0 ? 'Turn on a lesson to start' : 'Nothing is due right now'}
-          </span>
-        )}
       </div>
     </>
   )
@@ -510,12 +532,14 @@ function TreeRow({
         </span>
       </span>
       {!loose && <Numbers node={node} />}
+      <span className="ls-tree-gap" aria-hidden="true" />
     </>
   )
   return (
     <li
       className={`ls-tree-row${kind === 'folder' ? ' ls-tree-folder' : ''}${state === 'off' && kind !== 'plain' ? ' ls-off' : ''}`}
       style={{ paddingLeft: 8 + row.depth * 28 }}
+      data-depth={Math.min(row.depth, 3)}
     >
       {kind === 'folder' ? (
         <button

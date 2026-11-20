@@ -35,6 +35,12 @@ export function App({ api, store }: { api: Api; store: PrefsStore | null }) {
 
   useEffect(() => savePrefs(store, prefs), [store, prefs])
 
+  // The page background is the body's, outside this component's own element.
+  const background = prefs.background
+  useEffect(() => {
+    document.documentElement.dataset.lsBackground = background
+  }, [background])
+
   const autoClean = prefs.autoClean
   useEffect(() => {
     if (!autoClean) return
@@ -171,6 +177,8 @@ export function App({ api, store }: { api: Api; store: PrefsStore | null }) {
             place={prefs.place}
             usu={prefs.usu}
             folderBy={prefs.folderBy}
+            folderOpen={prefs.folderOpen}
+            onFolderOpenChange={(folderOpen) => updatePrefs({ folderOpen })}
             onQueryChange={(search) => updatePrefs({ search })}
             onPlaceChange={(place) => updatePrefs({ place })}
             onFolderByChange={chooseFolders}
@@ -201,6 +209,8 @@ export function App({ api, store }: { api: Api; store: PrefsStore | null }) {
             usu={prefs.usu}
             autoClean={prefs.autoClean}
             folderBy={prefs.folderBy}
+            background={prefs.background}
+            onBackgroundChange={(next) => updatePrefs({ background: next })}
             onFolderByChange={chooseFolders}
             onUsuChange={(usu) => updatePrefs({ usu })}
             onAutoCleanChange={(next) => updatePrefs({ autoClean: next })}

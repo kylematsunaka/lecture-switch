@@ -689,3 +689,53 @@ describe('more states and a wider search', () => {
     expect(screen.queryByText(/Searched in/)).toBeNull()
   })
 })
+
+describe('folders in place', () => {
+  function TreeHarness({ api }: { api: Api }) {
+    const [place, setPlace] = useState<Place>(TOP_PLACES.deck)
+    const [query, setQuery] = useState(DEFAULT_PREFS.search)
+    return (
+      <CardsTab
+        api={api}
+        query={query}
+        place={place}
+        usu={false}
+        folderBy={{}}
+        folderOpen="inPlace"
+        onFolderOpenChange={vi.fn()}
+        onQueryChange={setQuery}
+        onPlaceChange={setPlace}
+        onFolderByChange={vi.fn()}
+      />
+    )
+  }
+
+  test('a folder opens under itself and its cards list beside the tree', async () => {
+    const user = userEvent.setup()
+    render(<TreeHarness api={spyApi()} />)
+    const tree = await screen.findByRole('navigation', { name: 'Folder tree' })
+    // Every card is listed on arrival, before any folder is picked.
+    expect(await results()).toBeInTheDocument()
+    await user.click(await within(tree).findByRole('button', { name: 'Open MSK Week 1' }))
+    // The other decks are still there: nothing was replaced by a new page.
+    expect(within(tree).getByRole('button', { name: 'Open Korean vocabulary' })).toBeInTheDocument()
+    expect(within(tree).getByRole('button', { name: 'Open MSK Week 1' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect(await results()).toBeInTheDocument()
+  })
+
+  test('the arrow shows what is inside without leaving, with a switch on each row', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<TreeHarness api={api} />)
+    const tree = await screen.findByRole('navigation', { name: 'Folder tree' })
+    await user.click(await within(tree).findByRole('button', { name: 'Expand Korean vocabulary' }))
+    const vowels = await within(tree).findByRole('switch', { name: 'Vowels' })
+    await user.click(vowels)
+    await waitFor(() => expect(api.switchDeck).toHaveBeenCalledWith(41, false, true))
+    await user.click(within(tree).getByRole('button', { name: 'Collapse Korean vocabulary' }))
+    expect(within(tree).queryByRole('switch', { name: 'Vowels' })).not.toBeInTheDocument()
+  })
+})

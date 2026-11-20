@@ -23,6 +23,12 @@ export const TABS = ['decks', 'cards', 'add'] as const
 export type Tab = (typeof TABS)[number]
 export const DECK_VIEWS = ['grid', 'list'] as const
 export type DeckView = (typeof DECK_VIEWS)[number]
+/** How the Cards tab opens a folder: as its own page, or in place inside a tree. */
+export const FOLDER_OPEN = ['pages', 'inPlace'] as const
+export type FolderOpen = (typeof FOLDER_OPEN)[number]
+/** The colour behind the panel. Night mode keeps its own. */
+export const BACKGROUNDS = ['mist', 'paper', 'slate', 'graphite'] as const
+export type Background = (typeof BACKGROUNDS)[number]
 export const MAX_RECENT_DECKS = 3
 /** The ways the Cards tab files cards into folders. */
 export const BROWSE_BY = ['week', 'deck', 'tag'] as const
@@ -76,6 +82,8 @@ export interface Prefs {
    * A deck left out is filed the way that fits it best.
    */
   folderBy: Record<string, string>
+  folderOpen: FolderOpen
+  background: Background
   /** The student is at USU: show weeks and labs from curriculum packs. */
   usu: boolean
   /** Turn off broken cards and extra copies without asking. */
@@ -94,6 +102,8 @@ export const DEFAULT_PREFS: Prefs = {
   search: { text: '', state: 'all', kind: 'all' },
   place: TOP_PLACES.deck,
   folderBy: {},
+  folderOpen: 'inPlace',
+  background: 'mist',
   usu: false,
   autoClean: true,
   addKind: 'basic',
@@ -201,6 +211,8 @@ export function normalizePrefs(raw: unknown): Prefs {
     // Before folders, the search kept its own deck filter.
     place: normalizePlace(record.place, deckIdOrNull(search.deckId)),
     folderBy: normalizeFolderBy(record.folderBy),
+    background: isOneOf(BACKGROUNDS, record.background) ? record.background : 'mist',
+    folderOpen: isOneOf(FOLDER_OPEN, record.folderOpen) ? record.folderOpen : 'inPlace',
     usu: record.usu === true,
     autoClean: record.autoClean !== false,
     addKind: isOneOf(CARD_KINDS, record.addKind) ? record.addKind : DEFAULT_PREFS.addKind,

@@ -37,6 +37,8 @@ describe('normalizePrefs', () => {
       search: { text: 'plexus', state: 'due', kind: 'picture' },
       place: { by: 'week', pack: 'msk2', week: 2, sessionId: 'lab.msk2.lab-05', outside: false },
       folderBy: { '10': 'tag:anatomy', '50': 'added' },
+      folderOpen: 'inPlace',
+      background: 'paper',
       usu: true,
       autoClean: false,
       addKind: 'cloze',

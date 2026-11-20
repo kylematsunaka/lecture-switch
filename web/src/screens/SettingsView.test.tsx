@@ -167,7 +167,9 @@ describe('SettingsView', () => {
     const user = userEvent.setup()
     const api = spyApi()
     render(<Settings api={api} preferredDeckId={null} />)
-    await user.click(screen.getByRole('switch', { name: "Use Anki's deck list instead" }))
+    await user.click(
+      screen.getByRole('switch', { name: "Show Lecture Switch in place of Anki's deck list" }),
+    )
     expect(api.setClassicHome).toHaveBeenCalledWith(true)
   })
 

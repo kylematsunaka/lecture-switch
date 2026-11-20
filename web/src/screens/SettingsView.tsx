@@ -4,9 +4,16 @@ import { BridgeFailure } from '../bridge'
 import { activeChoice, choiceLabel, choiceReason } from '../filing'
 import { FolderBy } from '../FolderBy'
 import { deckLabel, formatCount } from '../format'
-import { LoadError, Message, SkeletonRows, Switch } from '../controls'
+import { LoadError, Message, Segmented, SkeletonRows, Switch, type Choice } from '../controls'
 import { shortTitle } from '../labels'
-import type { Prefs } from '../storage'
+import type { Background, Prefs } from '../storage'
+
+const BACKGROUND_CHOICES: readonly Choice<Background>[] = [
+  { value: 'mist', label: 'Light gray' },
+  { value: 'paper', label: 'Warm white' },
+  { value: 'slate', label: 'Slate' },
+  { value: 'graphite', label: 'Dark gray' },
+]
 import type { DeckEntry, DecksData, Pace, PackData } from '../types'
 import { errorMessage, useLoad } from '../useLoad'
 
@@ -17,6 +24,8 @@ export function SettingsView({
   usu,
   autoClean,
   folderBy,
+  background = 'mist',
+  onBackgroundChange = () => undefined,
   onUsuChange,
   onAutoCleanChange,
   onFolderByChange,
@@ -27,6 +36,8 @@ export function SettingsView({
   autoClean: boolean
   /** The way of filing the student chose for a deck, by deck id. */
   folderBy: Prefs['folderBy']
+  background?: Background
+  onBackgroundChange?: (background: Background) => void
   onUsuChange: (usu: boolean) => void
   onAutoCleanChange: (autoClean: boolean) => void
   /** Remember a deck's way of filing; null goes back to the one that fits best. */
@@ -43,6 +54,32 @@ export function SettingsView({
     <>
       <h1 className="ls-h1">Settings</h1>
       {actionError !== null && <Message tone="error">{actionError}</Message>}
+      <section className="ls-card ls-section" aria-labelledby="ls-home-title">
+        <h2 className="ls-h2" id="ls-home-title">
+          Lecture Switch screen
+        </h2>
+        <Switch
+          label="Show Lecture Switch in place of Anki's deck list"
+          checked
+          onChange={(shown) => run(api.setClassicHome(!shown))}
+        />
+        <p className="ls-hint">
+          Off puts Anki&apos;s own screens back. Your cards and what you turned off stay as they
+          are. Tools › Lecture Switch home turns this on again.
+        </p>
+      </section>
+      <section className="ls-card ls-section" aria-labelledby="ls-look-title">
+        <h2 className="ls-h2" id="ls-look-title">
+          Appearance
+        </h2>
+        <Segmented
+          legend="Background"
+          options={BACKGROUND_CHOICES}
+          value={background}
+          onChange={onBackgroundChange}
+        />
+        <p className="ls-hint">Anki&apos;s night mode uses its own dark background.</p>
+      </section>
       {decks.state.status === 'loading' && <SkeletonRows rows={3} label="Loading settings" />}
       {decks.state.status === 'error' && (
         <LoadError message={decks.state.message} onRetry={decks.reload} />
@@ -87,17 +124,6 @@ export function SettingsView({
         ) : (
           <p className="ls-hint">Sorts USU decks by week and lab, from curriculum packs.</p>
         )}
-      </section>
-      <section className="ls-card ls-section" aria-labelledby="ls-home-title">
-        <h2 className="ls-h2" id="ls-home-title">
-          Home screen
-        </h2>
-        <Switch
-          label="Use Anki's deck list instead"
-          checked={false}
-          onChange={(classic) => run(api.setClassicHome(classic))}
-        />
-        <p className="ls-hint">Tools › Lecture Switch home brings this screen back.</p>
       </section>
       <details className="ls-disclosure">
         <summary>Advanced</summary>

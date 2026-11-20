@@ -17,7 +17,14 @@ import { FolderBy } from '../FolderBy'
 import { breakable, formatCount } from '../format'
 import { Icon } from '../Icon'
 import { deckPath } from '../labels'
-import { isTop, TOP_PLACES, type BrowseBy, type Place, type Prefs } from '../storage'
+import {
+  isTop,
+  TOP_PLACES,
+  type BrowseBy,
+  type FolderOpen,
+  type Place,
+  type Prefs,
+} from '../storage'
 import { buildTree, pathTo } from '../tree'
 import type {
   CardGroup,
@@ -30,6 +37,7 @@ import type {
   SearchAction,
 } from '../types'
 import { errorMessage, useLoad } from '../useLoad'
+import { FolderTree, placeKey } from './FolderTree'
 import { GroupRow, groupKindLabel, groupStatus, groupTitle, switchGroup } from './GroupRow'
 
 export { groupKindLabel, groupStatus, groupTitle }
@@ -52,6 +60,11 @@ const KIND_CHOICES: readonly Choice<GroupKindFilter>[] = [
   { value: 'basic', label: 'Question and answer' },
   { value: 'cloze', label: 'Fill in the blank' },
   { value: 'picture', label: 'Picture' },
+]
+
+const OPEN_CHOICES: readonly Choice<FolderOpen>[] = [
+  { value: 'inPlace', label: 'In place' },
+  { value: 'pages', label: 'As pages' },
 ]
 
 const BROWSE_CHOICES: Record<BrowseBy, Choice<BrowseBy>> = {
@@ -84,6 +97,8 @@ export function CardsTab({
   place,
   usu,
   folderBy,
+  folderOpen = 'pages',
+  onFolderOpenChange,
   onQueryChange,
   onPlaceChange,
   onFolderByChange,
@@ -95,6 +110,9 @@ export function CardsTab({
   usu: boolean
   /** The way of filing the student chose for a deck, by deck id. */
   folderBy: Prefs['folderBy']
+  /** Folders open as pages, or in place in a tree with the cards beside it. */
+  folderOpen?: FolderOpen
+  onFolderOpenChange?: (folderOpen: FolderOpen) => void
   onQueryChange: (query: Query) => void
   onPlaceChange: (place: Place) => void
   /** Remember a deck's way of filing; null goes back to the one that fits best. */
@@ -105,6 +123,8 @@ export function CardsTab({
   // Bumped after any change to cards or tags, so counts and results are read again.
   const [version, setVersion] = useState(0)
   const [busyKey, setBusyKey] = useState<string | null>(null)
+  // The filters start open only when one is already narrowing the list.
+  const [filtersOpen, setFiltersOpen] = useState(query.state !== 'all' || query.kind !== 'all')
   const [notice, setNotice] = useState<{ tone: 'error' | 'success'; text: string } | null>(null)
 
   const decks = useLoad(() => api.deckTree(), `decks:${version}`)
@@ -190,7 +210,8 @@ export function CardsTab({
         : null,
   }
   const searching = query.text !== '' || query.state !== 'all' || query.kind !== 'all'
-  const showResults = searching || !isTop(here)
+  // In place, the cards are always listed beside the tree: every card until a folder is picked.
+  const showResults = searching || !isTop(here) || folderOpen === 'inPlace'
   const filter = filterFor(here, sources)
   const cardFilter: CardFilter | null = filter === null ? null : { ...query, ...filter }
   const searchKey = JSON.stringify([showResults, cardFilter, limit, version])
@@ -258,54 +279,117 @@ export function CardsTab({
     (here.by === 'group' && groupData === null && groupFolders.state.status !== 'error')
   // Inside a deck the picker is that deck's; anywhere else it's the whole collection's.
   const browseBy = here.by === 'group' ? 'deck' : here.by
+  const inPlace = folderOpen === 'inPlace'
+  // The tree starts at the top of whichever way the collection is filed.
+  const treeTop = TOP_PLACES[browseBy === 'cleanup' ? 'deck' : browseBy]
+
+  const openTitle = isTop(here)
+    ? here.by === 'tag'
+      ? 'All tagged cards'
+      : 'All cards'
+    : (crumbs.at(-1)?.label ?? 'Cards')
+  const searchLabel = !inPlace
+    ? 'Search cards'
+    : isTop(here)
+      ? 'Search all cards'
+      : `Search in ${openTitle}`
+  const labelOf = <T extends string>(choices: readonly Choice<T>[], value: T) =>
+    choices.find((choice) => choice.value === value)?.label ?? value
+  const filterSummary =
+    query.state === 'all' && query.kind === 'all'
+      ? 'none'
+      : [
+          query.state === 'all' ? null : labelOf(STATE_CHOICES, query.state),
+          query.kind === 'all' ? null : labelOf(KIND_CHOICES, query.kind),
+        ]
+          .filter((part) => part !== null)
+          .join(' · ')
+  const searchForm = (
+    <form role="search" className="ls-search" onSubmit={submit}>
+      <label className="ls-label" htmlFor="ls-card-search">
+        {searchLabel}
+      </label>
+      <div className="ls-search-row">
+        <input
+          id="ls-card-search"
+          className="ls-input"
+          type="search"
+          placeholder="e.g. brachial plexus"
+          value={draft}
+          maxLength={200}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <button type="submit" className="ls-btn ls-btn-primary">
+          <Icon name="search" />
+          Search
+        </button>
+      </div>
+    </form>
+  )
+  const browsePicker =
+    browseBy !== 'cleanup' && (topDeckId === null || inPlace) ? (
+      <Segmented
+        legend="Folders by"
+        options={browseChoices}
+        value={browseBy}
+        onChange={(by) => go(TOP_PLACES[by])}
+      />
+    ) : null
+  const filingPicker =
+    topDeckId !== null && choices !== null && choices.choices.length > 1 ? (
+      <FolderBy
+        id="ls-folder-by"
+        label="Folders by"
+        data={choices}
+        value={
+          here.by === 'group'
+            ? here.grouping
+            : active !== null && isPlain(active)
+              ? active
+              : 'subdeck'
+        }
+        onChange={chooseFiling}
+      />
+    ) : null
+  const openSwitch =
+    onFolderOpenChange !== undefined ? (
+      <Segmented
+        legend="Folders open"
+        options={OPEN_CHOICES}
+        value={folderOpen}
+        onChange={onFolderOpenChange}
+      />
+    ) : null
+  const crumbsEl = <Crumbs crumbs={crumbs} backToCards={here.by === 'cleanup'} onOpen={go} />
+  const filters = (
+    <div className="ls-filters">
+      <Segmented
+        legend="Show"
+        options={STATE_CHOICES}
+        value={query.state}
+        onChange={(state) => change({ ...query, state })}
+      />
+      <Segmented
+        legend="Type"
+        options={KIND_CHOICES}
+        value={query.kind}
+        onChange={(kind) => change({ ...query, kind })}
+      />
+    </div>
+  )
 
   return (
     <>
       <h1 className="ls-h1">Cards</h1>
-      <form role="search" className="ls-search" onSubmit={submit}>
-        <label className="ls-label" htmlFor="ls-card-search">
-          Search cards
-        </label>
-        <div className="ls-search-row">
-          <input
-            id="ls-card-search"
-            className="ls-input"
-            type="search"
-            placeholder="e.g. brachial plexus"
-            value={draft}
-            maxLength={200}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <button type="submit" className="ls-btn ls-btn-primary">
-            <Icon name="search" />
-            Search
-          </button>
-        </div>
-      </form>
-      {browseBy !== 'cleanup' && topDeckId === null && (
-        <Segmented
-          legend="Folders by"
-          options={browseChoices}
-          value={browseBy}
-          onChange={(by) => go(TOP_PLACES[by])}
-        />
+      {!inPlace && (
+        <>
+          {searchForm}
+          {browsePicker}
+          {filingPicker}
+          {openSwitch}
+          {crumbsEl}
+        </>
       )}
-      {topDeckId !== null && choices !== null && choices.choices.length > 1 && (
-        <FolderBy
-          id="ls-folder-by"
-          label="Folders by"
-          data={choices}
-          value={
-            here.by === 'group'
-              ? here.grouping
-              : active !== null && isPlain(active)
-                ? active
-                : 'subdeck'
-          }
-          onChange={chooseFiling}
-        />
-      )}
-      <Crumbs crumbs={crumbs} backToCards={here.by === 'cleanup'} onOpen={go} />
       {notice !== null && <Message tone={notice.tone}>{notice.text}</Message>}
       {sources.checkUp !== null && (
         <CleanUp
@@ -321,7 +405,7 @@ export function CardsTab({
           onSee={() => go({ by: 'cleanup', reason: null })}
         />
       )}
-      {foldersLoading && <SkeletonRows rows={4} label="Loading folders" />}
+      {foldersLoading && !inPlace && <SkeletonRows rows={4} label="Loading folders" />}
       {decks.state.status === 'error' && here.by === 'deck' && (
         <LoadError message={decks.state.message} onRetry={decks.reload} />
       )}
@@ -337,78 +421,119 @@ export function CardsTab({
       {groupFolders.state.status === 'error' && here.by === 'group' && (
         <LoadError message={groupFolders.state.message} onRetry={groupFolders.reload} />
       )}
-      {sections.map((section, index) => (
-        <FolderList
-          key={section.heading ?? `section-${index}`}
-          section={section}
-          busyKey={busyKey}
-          onOpen={go}
-          onToggle={toggleFolder}
-        />
-      ))}
-      {!foldersLoading && !showResults && sections.length === 0 && (
-        <p className="ls-empty" role="status">
-          {here.by === 'tag'
-            ? 'No tags yet. Open a card and use Add tag, or tag a whole search at once.'
-            : 'No decks yet. Use Import on the Decks tab to add one.'}
-        </p>
-      )}
-      {showResults && (
-        <>
-          <div className="ls-filters">
-            <Segmented
-              legend="Show"
-              options={STATE_CHOICES}
-              value={query.state}
-              onChange={(state) => change({ ...query, state })}
-            />
-            <Segmented
-              legend="Type"
-              options={KIND_CHOICES}
-              value={query.kind}
-              onChange={(kind) => change({ ...query, kind })}
-            />
-          </div>
-          {(results.state.status === 'loading' ||
-            (results.state.status === 'ready' && results.state.data === null)) && (
-            <SkeletonRows rows={5} label="Searching" />
-          )}
-          {results.state.status === 'error' && (
-            <LoadError message={results.state.message} onRetry={results.reload} />
-          )}
-          {results.state.status === 'ready' && results.state.data !== null && (
-            <Results
+      <div className={inPlace ? 'ls-split' : undefined}>
+        {inPlace && (
+          <div className="ls-split-side">
+            {browsePicker}
+            <FolderTree
               api={api}
-              results={results.state.data}
-              limit={limit}
-              restores={here.by === 'cleanup'}
-              busy={busyKey === 'bulk'}
-              scope={query.text !== '' && !isTop(here) ? (crumbs.at(-1)?.label ?? null) : null}
-              onWiden={() => go(TOP_PLACES.deck)}
-              onShowMore={() => setLimit(Math.min(limit + PAGE, MAX_SHOWN))}
-              onGroupsChange={(changed) => {
-                if (results.state.status !== 'ready' || results.state.data === null) return
-                const data = results.state.data
-                const byKey = new Map(changed.map((group) => [group.key, group]))
-                results.set({
-                  ...data,
-                  groups: data.groups.map((each) => byKey.get(each.key) ?? each),
-                })
-              }}
-              onTagsChange={() => {
-                if (wantsTags) tags.reload()
-              }}
-              onBulk={(action, tagName) => {
-                if (cardFilter === null) return
-                run('bulk', async () => {
-                  const done = await api.actOnSearch(cardFilter, action, tagName)
-                  return bulkMessage(action, done.changed, tagName)
-                })
-              }}
+              base={sources}
+              top={treeTop}
+              extra={withCleanup([], treeTop, sources.checkUp)}
+              usu={usu}
+              folderBy={folderBy}
+              version={version}
+              selected={[placeKey(place), placeKey(here)]}
+              at={here}
+              busyKey={busyKey}
+              onSelect={(folder) => go(folder.place)}
+              onToggle={toggleFolder}
             />
+            {openSwitch !== null && (
+              <details className="ls-disclosure">
+                <summary>View options</summary>
+                {openSwitch}
+              </details>
+            )}
+          </div>
+        )}
+        <div className={inPlace ? 'ls-split-main' : undefined}>
+          {inPlace && (
+            <header className="ls-open-head">
+              {crumbsEl}
+              <h2 className="ls-open-title">
+                <Icon name={isTop(here) ? 'list' : 'folder'} />
+                {openTitle}
+              </h2>
+              {searchForm}
+              <details
+                className="ls-disclosure"
+                open={filtersOpen}
+                onToggle={(event) => setFiltersOpen(event.currentTarget.open)}
+              >
+                <summary>Filters: {filterSummary}</summary>
+                {filters}
+              </details>
+              {filingPicker !== null && (
+                <details className="ls-disclosure">
+                  <summary>How this deck is filed</summary>
+                  {filingPicker}
+                </details>
+              )}
+            </header>
           )}
-        </>
-      )}
+          {!inPlace &&
+            sections.map((section, index) => (
+              <FolderList
+                key={section.heading ?? `section-${index}`}
+                section={section}
+                busyKey={busyKey}
+                onOpen={go}
+                onToggle={toggleFolder}
+              />
+            ))}
+          {!inPlace && !foldersLoading && !showResults && sections.length === 0 && (
+            <p className="ls-empty" role="status">
+              {here.by === 'tag'
+                ? 'No tags yet. Open a card and use Add tag, or tag a whole search at once.'
+                : 'No decks yet. Use Import on the Decks tab to add one.'}
+            </p>
+          )}
+          {showResults && (
+            <>
+              {!inPlace && filters}
+              {(results.state.status === 'loading' ||
+                (results.state.status === 'ready' && results.state.data === null)) && (
+                <SkeletonRows rows={5} label="Searching" />
+              )}
+              {results.state.status === 'error' && (
+                <LoadError message={results.state.message} onRetry={results.reload} />
+              )}
+              {results.state.status === 'ready' && results.state.data !== null && (
+                <Results
+                  api={api}
+                  results={results.state.data}
+                  limit={limit}
+                  restores={here.by === 'cleanup'}
+                  busy={busyKey === 'bulk'}
+                  scope={query.text !== '' && !isTop(here) ? (crumbs.at(-1)?.label ?? null) : null}
+                  onWiden={() => go(TOP_PLACES.deck)}
+                  onShowMore={() => setLimit(Math.min(limit + PAGE, MAX_SHOWN))}
+                  onGroupsChange={(changed) => {
+                    if (results.state.status !== 'ready' || results.state.data === null) return
+                    const data = results.state.data
+                    const byKey = new Map(changed.map((group) => [group.key, group]))
+                    results.set({
+                      ...data,
+                      groups: data.groups.map((each) => byKey.get(each.key) ?? each),
+                    })
+                  }}
+                  onTagsChange={() => {
+                    if (wantsTags) tags.reload()
+                  }}
+                  onBulk={(action, tagName) => {
+                    if (cardFilter === null) return
+                    run('bulk', async () => {
+                      const done = await api.actOnSearch(cardFilter, action, tagName)
+                      return bulkMessage(action, done.changed, tagName)
+                    })
+                  }}
+                />
+              )}
+            </>
+          )}
+        </div>
+      </div>
     </>
   )
 }
