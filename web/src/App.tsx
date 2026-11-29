@@ -132,7 +132,7 @@ export function App({ api, store }: { api: Api; store: PrefsStore | null }) {
           onClick={() => setView(view === 'settings' ? prefs.tab : 'settings')}
         >
           <Icon name="settings" />
-          Settings
+          <span className="ls-settings-label">Settings</span>
         </button>
       </header>
       <main
@@ -180,6 +180,14 @@ export function App({ api, store }: { api: Api; store: PrefsStore | null }) {
             folderBy={prefs.folderBy}
             folderOpen={prefs.folderOpen}
             recentTags={prefs.recentTags}
+            cardMenu={prefs.cardMenu}
+            seenTips={prefs.seenTips}
+            onTipSeen={(tip) =>
+              setPrefs((previous) => ({
+                ...previous,
+                seenTips: [...new Set([...previous.seenTips, tip])],
+              }))
+            }
             onTagUsed={(tag) =>
               setPrefs((previous) => ({
                 ...previous,
@@ -219,6 +227,8 @@ export function App({ api, store }: { api: Api; store: PrefsStore | null }) {
             folderBy={prefs.folderBy}
             background={prefs.background}
             onBackgroundChange={(next) => updatePrefs({ background: next })}
+            cardMenu={prefs.cardMenu}
+            onCardMenuChange={(cardMenu) => updatePrefs({ cardMenu })}
             onFolderByChange={chooseFolders}
             onUsuChange={(usu) => updatePrefs({ usu })}
             onAutoCleanChange={(next) => updatePrefs({ autoClean: next })}

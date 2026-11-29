@@ -30,7 +30,17 @@ from anki.consts import (
 from anki.decks import DeckId
 from anki.models import NotetypeId
 
-STATES: Final = ("all", "due", "learning", "new", "review", "buried", "suspended")
+STATES: Final = (
+    "all",
+    "due",
+    "learning",
+    "new",
+    "review",
+    "missed",
+    "flagged",
+    "buried",
+    "suspended",
+)
 KINDS: Final = ("all", "basic", "cloze", "picture")
 MAX_RESULTS = 200
 MAX_QUERY_CHARS = 200
@@ -457,6 +467,12 @@ def build_query(
         # Seen before and still in play: Anki's "review" also counts suspended ones.
         nodes.append(SearchNode(card_state=SearchNode.CARD_STATE_REVIEW))
         nodes.append(SearchNode(negated=SearchNode(card_state=SearchNode.CARD_STATE_SUSPENDED)))
+    elif state == "missed":
+        # Forgotten at least once after being learned: the cards a student gets wrong.
+        nodes.append(SearchNode(parsable_text="prop:lapses>0"))
+    elif state == "flagged":
+        # Any flag colour: flags are set while reviewing in Anki (Ctrl+1 to Ctrl+7).
+        nodes.append(SearchNode(flag=SearchNode.FLAG_ANY))
     elif state == "buried":
         nodes.append(SearchNode(card_state=SearchNode.CARD_STATE_BURIED))
     elif state == "suspended":

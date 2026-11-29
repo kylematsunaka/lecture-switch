@@ -79,6 +79,9 @@ export interface SampleData {
   tags: Record<string, string[]>
   /** Broken groups and extra copies, by group key. */
   problems: Record<string, ProblemReason>
+  /** Groups with a card forgotten after it was learned, and groups with a flag. */
+  missed: string[]
+  flagged: string[]
   pack: SamplePack | null
   studiedCards: number
   studiedMinutes: number
@@ -345,6 +348,8 @@ export function sampleData(): SampleData {
       'sample:7': ['High_yield'],
     },
     problems: { 'sample:9': 'blank-front', 'sample:10': 'extra-copy' },
+    missed: ['sample:2', 'sample:8'],
+    flagged: ['sample:4'],
     pack: {
       key: 'msk2',
       name: 'Module 2: Musculoskeletal and Integument',
@@ -465,6 +470,22 @@ export function createSampleApi(data: SampleData = sampleData()): Api {
   let nextNote = 1000
   // The last change that can be taken back, the way Anki keeps one undo list.
   let undoStep: { label: string; restore: () => void } | null = null
+  /** Remember how everything stands, so the change about to be made can be undone. */
+  const step = (label: string): string => {
+    const before = {
+      decks: data.decks,
+      groups: data.groups,
+      tags: data.tags,
+      problems: data.problems,
+    }
+    undoStep = {
+      label,
+      restore: () => {
+        Object.assign(data, before)
+      },
+    }
+    return label
+  }
   const paces = new Map<number, Pace>()
   const entries = () => deckEntries(data.decks)
   const decksData = (): DecksData => ({
@@ -630,7 +651,11 @@ export function createSampleApi(data: SampleData = sampleData()): Api {
         (scope === null || scope.has(each.key)) &&
         (tag === null || hasTag(each.key, tag)) &&
         (filter.state === 'all' ||
-          (filter.state === 'due' ? each.due > 0 : (each.states[filter.state] ?? 0) > 0)),
+          (filter.state === 'due'
+            ? each.due > 0
+            : filter.state === 'missed' || filter.state === 'flagged'
+              ? (filter.state === 'missed' ? data.missed : data.flagged).includes(each.key)
+              : (each.states[filter.state] ?? 0) > 0)),
     )
   }
   const search = (query: CardQuery): GroupResults => {
@@ -791,6 +816,7 @@ export function createSampleApi(data: SampleData = sampleData()): Api {
       const target = data.decks.find((deck) => deck.id === deckId)
       if (target === undefined)
         return Promise.reject(new BridgeFailure('DeckError', 'No such deck.'))
+      const undo = step(`Turn ${on ? 'on' : 'off'} ${target.name.split('::').at(-1) ?? ''}`)
       let changed = 0
       data.decks = data.decks.map((deck) => {
         const inside =
@@ -799,7 +825,47 @@ export function createSampleApi(data: SampleData = sampleData()): Api {
         changed += on ? (deck.off ?? 0) : deck.cards - (deck.off ?? 0)
         return { ...deck, off: on ? 0 : deck.cards }
       })
-      return pause({ deckId, on, changed })
+      return pause({ deckId, on, changed, undo })
+    },
+    onlyThis: (target) => {
+      const lesson = data.decks.find((deck) => deck.id === target.deckId)
+      if (lesson === undefined) {
+        return Promise.reject(new BridgeFailure('DeckError', 'No such deck.'))
+      }
+      const course = lesson.name.split('::')[0] ?? lesson.name
+      if (target.kind === 'deck' && !lesson.name.includes('::')) {
+        return Promise.reject(
+          new BridgeFailure('DeckError', 'This is a whole deck already; pick a lesson inside it.'),
+        )
+      }
+      const inCourse = (name: string) => name === course || name.startsWith(`${course}::`)
+      const keep =
+        target.kind === 'deck'
+          ? (name: string) => name === lesson.name || name.startsWith(`${lesson.name}::`)
+          : () => false
+      const title =
+        target.kind === 'deck' ? (lesson.name.split('::').at(-1) ?? '') : (target.path.at(-1) ?? '')
+      const undo = step(`Turn on only ${title}`)
+      let off = 0
+      let on = 0
+      data.decks = data.decks.map((deck) => {
+        if (!inCourse(deck.name) || deck.cards === undefined) return deck
+        if (keep(deck.name)) {
+          on += deck.off ?? 0
+          return { ...deck, off: 0 }
+        }
+        off += deck.cards - (deck.off ?? 0)
+        return { ...deck, off: deck.cards }
+      })
+      if (target.kind === 'folder') {
+        const wanted = new Set(keysInFolder(target.deckId, target.grouping, target.path))
+        const others = groupsIn(target.deckId)
+          .map((each) => each.key)
+          .filter((key) => !wanted.has(key))
+        off += setGroups(others, false)
+        on += setGroups(wanted, true)
+      }
+      return pause({ off, on, undo })
     },
     searchCards: (query) => pause(search(query)),
     actOnSearch: (filter, action, tagName) => {
@@ -813,11 +879,16 @@ export function createSampleApi(data: SampleData = sampleData()): Api {
         retag(keys, action === 'addTag' ? [name] : [], action === 'removeTag' ? [name] : [])
         return matches.reduce((sum, each) => sum + each.noteIds.length, 0)
       }
+      const undo = step(
+        action === 'suspend' || action === 'unsuspend'
+          ? `Turn ${action === 'suspend' ? 'off' : 'on'} ${matches.length} search results`
+          : 'Change tags',
+      )
       const changed =
         action === 'suspend' || action === 'unsuspend'
           ? setGroups(keys, action === 'unsuspend')
           : tagging(tagName ?? '')
-      return pause({ groups: matches.length, cards, changed })
+      return pause({ groups: matches.length, cards, changed, undo })
     },
     groupDetail: (noteIds) => {
       try {
@@ -827,13 +898,11 @@ export function createSampleApi(data: SampleData = sampleData()): Api {
       }
     },
     tagTree: () => pause({ tags: tagTree() }),
-    switchTag: (tag, on) =>
-      pause({
-        changed: setGroups(
-          data.groups.filter((each) => hasTag(each.key, tag)).map((each) => each.key),
-          on,
-        ),
-      }),
+    switchTag: (tag, on) => {
+      const undo = step(`Turn ${on ? 'on' : 'off'} ${tag.split('::').at(-1) ?? tag}`)
+      const keys = data.groups.filter((each) => hasTag(each.key, tag)).map((each) => each.key)
+      return pause({ changed: setGroups(keys, on), undo })
+    },
     editTags: (noteIds, add, remove) => {
       const keys = keysWithNotes(noteIds)
       const before = data.tags
@@ -929,17 +998,19 @@ export function createSampleApi(data: SampleData = sampleData()): Api {
     },
     checkUp: () => pause(checkUp()),
     cleanUp: () => {
+      const undo = step('Clean up cards')
       const suspended = setGroups(Object.keys(data.problems), false)
-      return pause({ suspended, byReason: {} })
+      return pause({ suspended, byReason: {}, undo })
     },
     restoreCards: (cardIds) => {
       const keys = data.groups
         .filter((each) => each.cardIds.some((id) => cardIds.includes(id)))
         .map((each) => each.key)
+      const undo = step('Turn cards back on')
       data.problems = Object.fromEntries(
         Object.entries(data.problems).filter(([key]) => !keys.includes(key)),
       )
-      return pause({ restored: setGroups(keys, true) })
+      return pause({ restored: setGroups(keys, true), undo })
     },
     curriculum: () => pause({ packs: data.pack === null ? [] : [packData(data.pack)] }),
     switchSessions: (pack, sessionIds, on) => {
@@ -949,18 +1020,22 @@ export function createSampleApi(data: SampleData = sampleData()): Api {
       const keys = data.pack.lessons
         .filter((lesson) => sessionIds.includes(lesson.id))
         .flatMap((lesson) => lesson.groups)
-      return pause({ changed: setGroups(keys, on) })
+      const undo = step(`Turn ${on ? 'on' : 'off'} ${sessionIds.length} lessons`)
+      return pause({ changed: setGroups(keys, on), undo })
     },
     switchOutside: (pack, on) => {
       if (data.pack === null || data.pack.key !== pack) {
         return Promise.reject(new BridgeFailure('CurriculumError', 'No such pack.'))
       }
-      return pause({ changed: setGroups(data.pack.outside, on) })
+      const undo = step(`Turn ${on ? 'on' : 'off'} cards not in the objectives`)
+      return pause({ changed: setGroups(data.pack.outside, on), undo })
     },
     groupings: (deckId) => pause(groupings(deckId)),
     groupFolders: (deckId, grouping, path) => pause(groupFolders(deckId, grouping, path)),
-    switchFolder: (deckId, grouping, path, on) =>
-      pause({ changed: setGroups(keysInFolder(deckId, grouping, path), on) }),
+    switchFolder: (deckId, grouping, path, on) => {
+      const undo = step(`Turn ${on ? 'on' : 'off'} ${path.at(-1) ?? ''}`)
+      return pause({ changed: setGroups(keysInFolder(deckId, grouping, path), on), undo })
+    },
     importPack: () => {
       const pack = data.pack ?? sampleData().pack
       if (pack === null) return Promise.reject(new BridgeFailure('cancelled', 'No file chosen.'))

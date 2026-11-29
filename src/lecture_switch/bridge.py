@@ -50,7 +50,7 @@ from .curriculum import (
     switch_outside,
     switch_sessions,
 )
-from .decks import DeckEntry, DeckError, build_deck_tree, switch_deck
+from .decks import DeckEntry, DeckError, build_deck_tree, only_deck, switch_deck
 from .detail import MAX_DETAIL_NOTES, GroupDetail, group_detail
 from .fit import Choices, find_choices
 from .grouping import (
@@ -65,6 +65,7 @@ from .grouping import (
     folders_in,
     group,
     load_deck,
+    only_folder,
     switch_folder,
 )
 from .home import HomeData, build_home
@@ -128,6 +129,24 @@ OP_TYPES: Final = frozenset(
         "deleteNotes",
         "moveCards",
         "undoChange",
+        "onlyThis",
+    }
+)
+# Changes that always make one named undo step of their own (add_custom_undo_entry).
+STEP_TYPES: Final = frozenset(
+    {
+        "switchDeck",
+        "switchTag",
+        "editTags",
+        "cleanUp",
+        "restoreCards",
+        "switchSessions",
+        "switchOutside",
+        "switchFolder",
+        "actOnSearch",
+        "deleteNotes",
+        "moveCards",
+        "onlyThis",
     }
 )
 SEARCH_ACTIONS: Final = ("suspend", "unsuspend", "addTag", "removeTag")
@@ -230,9 +249,22 @@ def run_sync(col: Collection, request: Request) -> dict[str, Any]:
 
 
 def run_op(col: Collection, request: Request) -> tuple[OpChanges, dict[str, Any]]:
+    """Run one change, and name the undo step it made so the screen can offer Undo.
+
+    "undo" is null when the change left Anki's undo list as it was (nothing
+    changed), so an Undo button can never take back an earlier step.
+    """
     if request.type not in OP_TYPES:
         raise BridgeError(f"{request.type} is not an op message")
-    return _OP_HANDLERS[request.type](col, request.args)
+    before = col.undo_status().undo
+    changes, data = _OP_HANDLERS[request.type](col, request.args)
+    after = col.undo_status().undo
+    # Anki counts a step even for a change that did nothing, and then still names the
+    # step before it. So a name is trusted only from changes that always make their
+    # own named step, or when the name is new.
+    made_step = bool(after) and (request.type in STEP_TYPES or after != before)
+    data.setdefault("undo", after if made_step else None)
+    return changes, data
 
 
 def failure(error: Exception) -> dict[str, Any]:
@@ -575,7 +607,21 @@ def _move_cards(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[
 
 def _undo_change(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
     label = str_arg(args, "label", max_chars=actions.MAX_UNDO_LABEL_CHARS)
-    return actions.undo_change(col, label), {}
+    # Taking a step back is not itself something to undo from the screen.
+    return actions.undo_change(col, label), {"undo": None}
+
+
+def _only_this(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
+    """Turn on one lesson or folder and turn off the rest of its deck."""
+    kind = str_arg(args, "kind", max_chars=10)
+    if kind == "deck":
+        changes, off, on, label = only_deck(col, int_arg(args, "deckId", minimum=1))
+    elif kind == "folder":
+        data, grouped, _, path = folder_arg(col, args)
+        changes, off, on, label = only_folder(col, data, grouped, path)
+    else:
+        raise BridgeError('"kind" must be deck or folder')
+    return changes, {"off": off, "on": on, "undo": label}
 
 
 def _clean_up(col: Collection, _args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
@@ -690,6 +736,7 @@ _OP_HANDLERS: Final[
     "deleteNotes": _delete_notes,
     "moveCards": _move_cards,
     "undoChange": _undo_change,
+    "onlyThis": _only_this,
     "actOnSearch": _act_on_search,
 }
 

@@ -3,6 +3,7 @@ import type {
   AddedCard,
   CardKind,
   CardStateFilter,
+  Changed,
   CheckUp,
   CleanResult,
   CurriculumData,
@@ -18,6 +19,8 @@ import type {
   MoveResult,
   NoteCounts,
   NoteTags,
+  OnlyThisResult,
+  OnlyThisTarget,
   Pace,
   PackData,
   PictureInput,
@@ -75,7 +78,7 @@ export interface Api {
   ) => Promise<SearchActionResult>
   groupDetail: (noteIds: number[], cardIds: number[] | null) => Promise<GroupDetail>
   tagTree: () => Promise<TagTreeData>
-  switchTag: (tag: string, on: boolean) => Promise<{ changed: number }>
+  switchTag: (tag: string, on: boolean) => Promise<Changed>
   editTags: (noteIds: number[], add: string[], remove: string[]) => Promise<TagEdit>
   /** The tags on these notes, each with how many of them carry it. */
   noteTags: (noteIds: number[]) => Promise<NoteTags>
@@ -88,20 +91,17 @@ export interface Api {
   undoChange: (label: string) => Promise<unknown>
   checkUp: () => Promise<CheckUp>
   cleanUp: () => Promise<CleanResult>
-  restoreCards: (cardIds: number[]) => Promise<{ restored: number }>
+  restoreCards: (cardIds: number[]) => Promise<{ restored: number; undo: string | null }>
   curriculum: () => Promise<CurriculumData>
-  switchSessions: (pack: string, sessionIds: string[], on: boolean) => Promise<{ changed: number }>
-  switchOutside: (pack: string, on: boolean) => Promise<{ changed: number }>
+  switchSessions: (pack: string, sessionIds: string[], on: boolean) => Promise<Changed>
+  switchOutside: (pack: string, on: boolean) => Promise<Changed>
   /** The ways one deck can be filed into folders, scored, and the one it opens with. */
   groupings: (deckId: number, weeks: boolean) => Promise<GroupingsData>
   /** The folders directly inside `path` under one grouping of one deck. */
   groupFolders: (deckId: number, grouping: string, path: string[]) => Promise<GroupFoldersData>
-  switchFolder: (
-    deckId: number,
-    grouping: string,
-    path: string[],
-    on: boolean,
-  ) => Promise<{ changed: number }>
+  switchFolder: (deckId: number, grouping: string, path: string[], on: boolean) => Promise<Changed>
+  /** Turn on one lesson or folder and turn off the rest of its deck, as one undo step. */
+  onlyThis: (target: OnlyThisTarget) => Promise<OnlyThisResult>
   /** Opens Anki's file chooser; rejects with code "cancelled" if none is picked. */
   importPack: () => Promise<PackData>
   removePack: (key: string) => Promise<unknown>
@@ -153,6 +153,7 @@ export function createApi(bridge: Bridge): Api {
       bridge.call('groupFolders', { deckId, grouping, path }),
     switchFolder: (deckId, grouping, path, on) =>
       bridge.call('switchFolder', { deckId, grouping, path, on }),
+    onlyThis: (target) => bridge.call('onlyThis', { ...target }),
     importPack: () => bridge.call('importPack'),
     removePack: (key) => bridge.call('removePack', { key }),
     readPace: (deckId) => bridge.call('readPace', { deckId }),

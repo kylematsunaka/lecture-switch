@@ -96,6 +96,10 @@ export interface Prefs {
   recentDecks: number[]
   /** Tags last added from the Cards tab, newest first: one click in a card's menu. */
   recentTags: string[]
+  /** Right-click menus and one-key shortcuts on the Cards tab. */
+  cardMenu: boolean
+  /** One-time tips already shown and closed, by name. */
+  seenTips: string[]
   pictureSide: PictureSide
 }
 
@@ -114,6 +118,8 @@ export const DEFAULT_PREFS: Prefs = {
   addDeckId: null,
   recentDecks: [],
   recentTags: [],
+  cardMenu: true,
+  seenTips: [],
   pictureSide: 'front',
 }
 
@@ -234,6 +240,10 @@ export function normalizePrefs(raw: unknown): Prefs {
     recentTags: (Array.isArray(record.recentTags) ? record.recentTags : [])
       .filter((tag): tag is string => textOrNull(tag, MAX_TAG_CHARS) !== null)
       .reduceRight<string[]>((kept, tag) => rememberTag(kept, tag), []),
+    cardMenu: record.cardMenu !== false,
+    seenTips: (Array.isArray(record.seenTips) ? record.seenTips : [])
+      .filter((tip): tip is string => textOrNull(tip, 40) !== null)
+      .slice(0, 20),
     pictureSide: isOneOf(PICTURE_SIDES, record.pictureSide) ? record.pictureSide : 'front',
   }
 }

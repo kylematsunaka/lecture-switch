@@ -2,9 +2,10 @@ import { useRef, useState } from 'react'
 import type { Api } from '../api'
 import { DeckSwitch, LoadError, SkeletonRows } from '../controls'
 import { activeChoice, isPlain } from '../filing'
-import { foldersAt, type Folder, type FolderSection, type Sources } from '../folders'
+import { dueWordOf, foldersAt, type Folder, type FolderSection, type Sources } from '../folders'
 import { breakable, formatCount } from '../format'
 import { Icon } from '../Icon'
+import { usePending } from '../layout'
 import type { MenuPoint } from '../Menu'
 import type { Place, Prefs } from '../storage'
 import { pathTo, type DeckTree } from '../tree'
@@ -103,9 +104,10 @@ interface Shared {
   groupings: Groupings
   onFold: (key: string) => void
   onSelect: (folder: Folder, depth: number) => void
-  onToggle: (folder: Folder, on: boolean) => void
+  /** Turn a folder on or off; resolves to false when the change failed. */
+  onToggle: (folder: Folder, on: boolean) => Promise<boolean>
   /** Open a folder's menu at a point; `opener` gets focus back when it closes. */
-  onMenu?: (folder: Folder, at: MenuPoint, opener: HTMLElement) => void
+  onMenu?: ((folder: Folder, at: MenuPoint, opener: HTMLElement) => void) | undefined
 }
 
 /**
@@ -199,7 +201,9 @@ function Node({ folder, depth, ...shared }: Shared & { folder: Folder; depth: nu
   const expandable = holdsFolders(folder, depth)
   const open = expandable && shared.isOpen(key)
   const current = shared.selected.includes(key)
-  const off = folder.cards > 0 && folder.active === 0
+  // The switch moves at once; the counts catch up when Anki has saved it.
+  const pending = usePending(folder.state, `${folder.cards}:${folder.active}`)
+  const off = folder.cards > 0 && (pending.waiting ? pending.shown === 'off' : folder.active === 0)
   return (
     <li>
       <div
@@ -257,20 +261,25 @@ function Node({ folder, depth, ...shared }: Shared & { folder: Folder; depth: nu
               {folder.due !== null && folder.due > 0 && (
                 <>
                   {' · '}
-                  <span className="ls-num">{formatCount(folder.due)}</span> due
+                  <span className="ls-num">{formatCount(folder.due)}</span> {dueWordOf(folder)}
                 </>
               )}
             </span>
           </span>
         </button>
-        {folder.target !== null && folder.state !== null && (
+        {folder.target !== null && pending.shown !== null && (
           <span className="ls-row-switch">
             <DeckSwitch
               name={folder.title}
-              state={folder.state}
-              detail={folder.detail}
-              busy={shared.busyKey === folder.key}
-              onChange={(on) => shared.onToggle(folder, on)}
+              state={pending.shown}
+              detail={pending.waiting ? (pending.shown === 'on' ? 'On' : 'Off') : folder.detail}
+              busy={false}
+              onChange={(on) => {
+                pending.start(on ? 'on' : 'off')
+                void shared.onToggle(folder, on).then((done) => {
+                  if (!done) pending.clear()
+                })
+              }}
             />
           </span>
         )}

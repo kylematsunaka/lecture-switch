@@ -46,6 +46,8 @@ describe('normalizePrefs', () => {
       addDeckId: 20,
       recentDecks: [20, 15],
       recentTags: ['High yield', 'missed'],
+      cardMenu: false,
+      seenTips: ['card-menu'],
       pictureSide: 'back',
     }
     expect(normalizePrefs(prefs)).toEqual(prefs)

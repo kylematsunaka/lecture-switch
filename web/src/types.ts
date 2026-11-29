@@ -44,11 +44,30 @@ export interface DeckTreeData {
   decks: DeckEntry[]
 }
 
-export interface SwitchResult {
+/**
+ * A change Anki can take back: `undo` names its step in Anki's undo list, or is
+ * null when the change made no step (nothing changed).
+ */
+export interface Changed {
+  changed: number
+  undo: string | null
+}
+
+export interface SwitchResult extends Changed {
   deckId: number
   on: boolean
-  changed: number
 }
+
+/** One lesson or folder turned on and the rest of its deck turned off. */
+export interface OnlyThisResult {
+  off: number
+  on: number
+  undo: string
+}
+
+export type OnlyThisTarget =
+  | { kind: 'deck'; deckId: number }
+  | { kind: 'folder'; deckId: number; grouping: string; path: string[] }
 
 export interface DeckOption {
   id: number
@@ -66,6 +85,8 @@ export const CARD_STATES = [
   'learning',
   'new',
   'review',
+  'missed',
+  'flagged',
   'buried',
   'suspended',
 ] as const
@@ -185,6 +206,7 @@ export interface CheckUp {
 export interface CleanResult {
   suspended: number
   byReason: Partial<Record<ProblemReason, number>>
+  undo: string | null
 }
 
 export interface PackWeek {
@@ -283,10 +305,9 @@ export type SearchScope =
 export const SEARCH_ACTIONS = ['suspend', 'unsuspend', 'addTag', 'removeTag'] as const
 export type SearchAction = (typeof SEARCH_ACTIONS)[number]
 
-export interface SearchActionResult {
+export interface SearchActionResult extends Changed {
   groups: number
   cards: number
-  changed: number
 }
 
 export interface Pace {

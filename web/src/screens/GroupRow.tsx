@@ -13,6 +13,8 @@ const MAX_CARDS_PER_CALL = 2000
 const MAX_NOTES_IN_BROWSER = 500
 const MAX_NOTES_IN_DETAIL = 500
 const MAX_RESTORE = 5000
+/** The column an opened card shows in, beside the list on a wide screen. */
+export const CARD_PANE_ID = 'ls-card-pane'
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many)
 const count = (value: number, one: string, many: string) => `${value} ${plural(value, one, many)}`
@@ -108,10 +110,76 @@ export async function switchGroup(
   return { ...group, states: tally(group.cardIds, states), due: turnOn ? group.due : 0 }
 }
 
+/**
+ * An opened card: what it is, its sides, each card inside, its tags, and the
+ * row's own actions. Shown under its row, or beside the list on a wide screen.
+ */
+export function CardDetail({
+  api,
+  group,
+  restores = false,
+  tagsVersion = 0,
+  onChange,
+  onTagsChange,
+}: {
+  api: Api
+  group: CardGroup
+  restores?: boolean
+  tagsVersion?: number
+  onChange: (group: CardGroup) => void
+  onTagsChange: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const total = group.cardIds.length
+  const allOff = (group.states.suspended ?? 0) === total
+
+  const act = (work: Promise<unknown>) => {
+    setBusy(true)
+    setError(null)
+    work.catch((failure: unknown) => setError(errorMessage(failure))).finally(() => setBusy(false))
+  }
+
+  return (
+    <>
+      <Opened
+        api={api}
+        group={group}
+        tagsVersion={tagsVersion}
+        busy={busy}
+        onAct={act}
+        onChange={onChange}
+        onTagsChange={onTagsChange}
+      />
+      <div className="ls-actions">
+        <button
+          type="button"
+          className="ls-btn ls-btn-secondary ls-btn-small"
+          disabled={busy}
+          onClick={() => act(switchGroup(api, group, allOff, restores).then(onChange))}
+        >
+          <Icon name={allOff ? 'play' : 'pause'} />
+          {allOff ? 'Turn on' : total > 1 ? `Turn off all ${total}` : 'Turn off'}
+        </button>
+        <button
+          type="button"
+          className="ls-btn ls-btn-ghost ls-btn-small"
+          onClick={() => act(api.openBrowser(group.noteIds.slice(0, MAX_NOTES_IN_BROWSER)))}
+        >
+          <Icon name="edit" />
+          Edit in Anki
+        </button>
+      </div>
+      {error !== null && <Message tone="error">{error}</Message>}
+    </>
+  )
+}
+
 export function GroupRow({
   api,
   group,
   open,
+  inline = true,
   restores = false,
   picked = false,
   tagsVersion = 0,
@@ -124,6 +192,8 @@ export function GroupRow({
   api: Api
   group: CardGroup
   open: boolean
+  /** Opens under the row; false when an opened card shows beside the list instead. */
+  inline?: boolean
   /** In the clean-up folder, turning a card on also tells the clean-up to leave it on. */
   restores?: boolean
   /** Ticked for the selection bar; no box is shown without `onPick`. */
@@ -133,29 +203,15 @@ export function GroupRow({
   /** `range` is true when Shift was held: select everything from the last pick to here. */
   onPick?: (range: boolean) => void
   /** Open this row's menu at a point; `opener` gets focus back when it closes. */
-  onMenu?: (at: MenuPoint, opener: HTMLElement) => void
+  onMenu?: ((at: MenuPoint, opener: HTMLElement) => void) | undefined
   onToggle: () => void
   onChange: (group: CardGroup) => void
   /** Tags changed, so tag folders and their counts are out of date. */
   onTagsChange: () => void
 }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const total = group.cardIds.length
-  const allOff = (group.states.suspended ?? 0) === total
   const status = groupStatus(group)
-  const detailId = `ls-group-${group.key.replace(/[^\w-]/g, '_')}`
+  const detailId = inline ? `ls-group-${group.key.replace(/[^\w-]/g, '_')}` : CARD_PANE_ID
   const summary = useRef<HTMLButtonElement>(null)
-
-  const act = (work: Promise<unknown>) => {
-    setBusy(true)
-    setError(null)
-    work.catch((failure: unknown) => setError(errorMessage(failure))).finally(() => setBusy(false))
-  }
-
-  const toggleAll = () => {
-    act(switchGroup(api, group, allOff, restores).then(onChange))
-  }
 
   return (
     <li
@@ -227,39 +283,20 @@ export function GroupRow({
           </button>
         )}
       </div>
-      <div id={detailId} className="ls-card-detail" hidden={!open}>
-        {open && (
-          <Opened
-            api={api}
-            group={group}
-            tagsVersion={tagsVersion}
-            busy={busy}
-            onAct={act}
-            onChange={onChange}
-            onTagsChange={onTagsChange}
-          />
-        )}
-        <div className="ls-actions">
-          <button
-            type="button"
-            className="ls-btn ls-btn-secondary ls-btn-small"
-            disabled={busy}
-            onClick={toggleAll}
-          >
-            <Icon name={allOff ? 'play' : 'pause'} />
-            {allOff ? 'Turn on' : total > 1 ? `Turn off all ${total}` : 'Turn off'}
-          </button>
-          <button
-            type="button"
-            className="ls-btn ls-btn-ghost ls-btn-small"
-            onClick={() => act(api.openBrowser(group.noteIds.slice(0, MAX_NOTES_IN_BROWSER)))}
-          >
-            <Icon name="edit" />
-            Edit in Anki
-          </button>
+      {inline && (
+        <div id={detailId} className="ls-card-detail" hidden={!open}>
+          {open && (
+            <CardDetail
+              api={api}
+              group={group}
+              restores={restores}
+              tagsVersion={tagsVersion}
+              onChange={onChange}
+              onTagsChange={onTagsChange}
+            />
+          )}
         </div>
-        {error !== null && <Message tone="error">{error}</Message>}
-      </div>
+      )}
     </li>
   )
 }

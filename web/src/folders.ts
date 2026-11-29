@@ -47,6 +47,12 @@ export interface Folder {
   active: number
   /** Cards due today, or null where that isn't known (tags). */
   due: number | null
+  /**
+   * What `due` counts. A deck's is what Anki will show today (new, learning and
+   * reviews, within its limits), the same figure Today and Start use, so it says
+   * "to study"; the rest count learning and reviews due, so they say "due".
+   */
+  dueWord?: 'to study'
   /** What it holds when it holds folders: 12 "lessons". Null for a folder of cards. */
   inside: { count: number; one: string; many: string } | null
   target: SwitchTarget | null
@@ -110,6 +116,9 @@ const stateOf = (cards: number, active: number): Folder['state'] =>
 
 const detailOf = (state: Folder['state'], active: number, cards: number): string =>
   state === 'mixed' ? `${active} of ${cards} on` : state === 'off' ? 'Off' : 'On'
+
+/** What a folder's due count is called: "to study" for a deck, "due" for the rest. */
+export const dueWordOf = (folder: Folder): string => folder.dueWord ?? 'due'
 
 /** The folders inside `place`, in sections; empty when it holds only cards. */
 export function foldersAt(place: Place, sources: Sources): FolderSection[] {
@@ -207,6 +216,7 @@ function deckFolder(node: DeckNode): Folder {
     cards: node.cards,
     active: node.active,
     due: node.due,
+    dueWord: 'to study',
     inside: folder ? { count: lessons.total, one: 'lesson', many: 'lessons' } : null,
     target: switchable ? { type: 'deck', deckId: node.id } : null,
     state: switchable ? raw : null,

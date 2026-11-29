@@ -28,6 +28,8 @@ function Settings({
   onUsuChange = () => undefined,
   onAutoCleanChange = () => undefined,
   onFolderByChange = () => undefined,
+  cardMenu = true,
+  onCardMenuChange = () => undefined,
 }: Partial<Parameters<typeof SettingsView>[0]> & { api: Api }) {
   return (
     <SettingsView
@@ -36,6 +38,8 @@ function Settings({
       usu={usu}
       autoClean={autoClean}
       folderBy={folderBy}
+      cardMenu={cardMenu}
+      onCardMenuChange={onCardMenuChange}
       onUsuChange={onUsuChange}
       onAutoCleanChange={onAutoCleanChange}
       onFolderByChange={onFolderByChange}
@@ -230,5 +234,45 @@ describe('folders', () => {
   test('with no decks there is nothing to file', async () => {
     render(<Settings api={spyApi({ ...sampleData(), decks: [], groups: [] })} />)
     expect(await screen.findByText(/^No decks yet\./)).toBeVisible()
+  })
+})
+
+describe('keyboard shortcuts and usage', () => {
+  test('Settings lists the keys, with a switch that turns the menu and keys off', async () => {
+    const user = userEvent.setup()
+    const onCardMenuChange = vi.fn()
+    render(<Settings api={spyApi()} cardMenu onCardMenuChange={onCardMenuChange} />)
+    const section = screen.getByRole('region', { name: 'Keyboard shortcuts' })
+    expect(section).toHaveTextContent('Move between cards')
+    await user.click(
+      screen.getByRole('switch', { name: 'Right-click menu and keys on the Cards tab' }),
+    )
+    expect(onCardMenuChange).toHaveBeenCalledWith(false)
+  })
+
+  test('with the menu off the keys are not listed', () => {
+    render(<Settings api={spyApi()} cardMenu={false} />)
+    expect(screen.getByRole('region', { name: 'Keyboard shortcuts' })).not.toHaveTextContent(
+      'Move between cards',
+    )
+  })
+
+  test('what you use is counted on this computer and can be cleared', async () => {
+    const user = userEvent.setup()
+    window.localStorage.setItem(
+      'lecture-switch:usage:v1',
+      JSON.stringify({ 'card-menu': 4, 'only-this': 1 }),
+    )
+    render(<Settings api={spyApi()} />)
+    await user.click(screen.getByText(/^What you use: 5 uses counted/))
+    const rows = screen.getAllByRole('row').map((row) => row.textContent)
+    expect(rows).toEqual([
+      'FeatureTimes used',
+      'Opened a card’s menu4',
+      'Turned on only one lesson1',
+    ])
+    await user.click(screen.getByRole('button', { name: 'Clear the counts' }))
+    expect(screen.getByText('Nothing counted yet.')).toBeVisible()
+    window.localStorage.removeItem('lecture-switch:usage:v1')
   })
 })

@@ -201,153 +201,161 @@ function AddForm({
   }
 
   return (
-    <form
-      className="ls-form"
-      onSubmit={onSubmit}
-      onKeyDown={onKeyDown}
-      onPaste={onPaste}
-      noValidate
-    >
-      <DeckPicker
-        label="Deck"
-        decks={decks.decks}
-        value={deckId}
-        recent={settings.recentDecks}
-        onChange={(id) => {
-          if (id !== null) onDeckChange(id)
-        }}
-      />
-      <Segmented legend="Type" options={KIND_CHOICES} value={kind} onChange={onKindChange} />
-      <div className="ls-field">
-        <label className="ls-label" htmlFor="ls-add-front">
-          {kind === 'cloze' ? 'Text' : 'Question'}
-        </label>
-        <textarea
-          id="ls-add-front"
-          ref={frontRef}
-          className="ls-input ls-textarea"
-          rows={kind === 'cloze' ? 4 : 3}
-          value={front}
-          onChange={(event) => setFront(event.target.value)}
-        />
-        {kind === 'cloze' && (
-          <div className="ls-cloze-tools">
-            <button type="button" className="ls-btn ls-btn-secondary ls-btn-small" onClick={hide}>
-              <Icon name="hide" />
-              Hide selected words
-            </button>
-            <span className="ls-hint">Each hidden part becomes its own card.</span>
+    <div className="ls-add-room">
+      <form
+        className="ls-form ls-add-form"
+        onSubmit={onSubmit}
+        onKeyDown={onKeyDown}
+        onPaste={onPaste}
+        noValidate
+      >
+        <div className="ls-add-where">
+          <DeckPicker
+            label="Deck"
+            decks={decks.decks}
+            value={deckId}
+            recent={settings.recentDecks}
+            onChange={(id) => {
+              if (id !== null) onDeckChange(id)
+            }}
+          />
+          <Segmented legend="Type" options={KIND_CHOICES} value={kind} onChange={onKindChange} />
+        </div>
+        <div className="ls-field ls-add-front">
+          <label className="ls-label" htmlFor="ls-add-front">
+            {kind === 'cloze' ? 'Text' : 'Question'}
+          </label>
+          <textarea
+            id="ls-add-front"
+            ref={frontRef}
+            className="ls-input ls-textarea"
+            rows={kind === 'cloze' ? 4 : 3}
+            value={front}
+            onChange={(event) => setFront(event.target.value)}
+          />
+          {kind === 'cloze' && (
+            <div className="ls-cloze-tools">
+              <button type="button" className="ls-btn ls-btn-secondary ls-btn-small" onClick={hide}>
+                <Icon name="hide" />
+                Hide selected words
+              </button>
+              <span className="ls-hint">Each hidden part becomes its own card.</span>
+            </div>
+          )}
+        </div>
+        {previews.length > 0 && (
+          <div className="ls-previews">
+            <p className="ls-overline">
+              {previews.length} {previews.length === 1 ? 'card' : 'cards'}
+            </p>
+            <ol>
+              {previews.map((preview, index) => (
+                <li key={index}>{preview}</li>
+              ))}
+            </ol>
           </div>
         )}
-      </div>
-      {previews.length > 0 && (
-        <div className="ls-previews">
-          <p className="ls-overline">
-            {previews.length} {previews.length === 1 ? 'card' : 'cards'}
-          </p>
-          <ol>
-            {previews.map((preview, index) => (
-              <li key={index}>{preview}</li>
-            ))}
-          </ol>
-        </div>
-      )}
-      <div className="ls-field">
-        <span className="ls-label" id="ls-add-picture-label">
-          Picture (optional)
-        </span>
-        {picture === null ? (
-          <DropZone onFile={takePicture} />
-        ) : (
-          <>
-            <PictureEditor
-              picture={picture}
-              state={marks}
-              dispatch={dispatchMarks}
-              onRemove={removePicture}
-            />
-            <div className="ls-picture-options">
-              <div className="ls-field">
-                <label className="ls-label" htmlFor="ls-add-caption">
-                  Caption (optional)
-                </label>
-                <input
-                  id="ls-add-caption"
-                  className="ls-input"
-                  maxLength={300}
-                  value={caption}
-                  onChange={(event) => setCaption(event.target.value)}
+        <div className="ls-field ls-add-picture">
+          <span className="ls-label" id="ls-add-picture-label">
+            Picture (optional)
+          </span>
+          {picture === null ? (
+            <DropZone onFile={takePicture} />
+          ) : (
+            <>
+              <PictureEditor
+                picture={picture}
+                state={marks}
+                dispatch={dispatchMarks}
+                onRemove={removePicture}
+              />
+              <div className="ls-picture-options">
+                <div className="ls-field">
+                  <label className="ls-label" htmlFor="ls-add-caption">
+                    Caption (optional)
+                  </label>
+                  <input
+                    id="ls-add-caption"
+                    className="ls-input"
+                    maxLength={300}
+                    value={caption}
+                    onChange={(event) => setCaption(event.target.value)}
+                  />
+                </div>
+                <Segmented
+                  legend="Show the picture"
+                  options={SIDE_CHOICES}
+                  value={settings.pictureSide}
+                  onChange={settings.onPictureSideChange}
                 />
               </div>
-              <Segmented
-                legend="Show the picture"
-                options={SIDE_CHOICES}
-                value={settings.pictureSide}
-                onChange={settings.onPictureSideChange}
-              />
-            </div>
-          </>
-        )}
-      </div>
-      <div className="ls-field">
-        <label className="ls-label" htmlFor="ls-add-back">
-          {kind === 'cloze' ? 'Extra (optional)' : 'Answer'}
-        </label>
-        <textarea
-          id="ls-add-back"
-          className="ls-input ls-textarea"
-          rows={3}
-          value={back}
-          onChange={(event) => setBack(event.target.value)}
-        />
-      </div>
-      <details className="ls-disclosure">
-        <summary>More options</summary>
-        <div className="ls-field">
-          <label className="ls-label" htmlFor="ls-add-tags">
-            Tags (optional)
-          </label>
-          <input
-            id="ls-add-tags"
-            className="ls-input"
-            value={tags}
-            placeholder="msk week1"
-            onChange={(event) => setTags(event.target.value)}
-          />
-          <span className="ls-hint">Separate tags with spaces.</span>
-        </div>
-        <button
-          type="button"
-          className="ls-btn ls-btn-ghost"
-          onClick={() => {
-            api
-              .openAnkiAdd()
-              .catch((error: unknown) =>
-                setStatus({ kind: 'error', code: 'action', message: errorMessage(error) }),
-              )
-          }}
-        >
-          Open Anki's full editor
-        </button>
-      </details>
-      {status.kind === 'error' && (
-        <Message tone="error">
-          <p>{status.message}</p>
-          {status.code === 'duplicate' && (
-            <button type="button" className="ls-btn ls-btn-ghost" onClick={() => submit(true)}>
-              Add anyway
-            </button>
+            </>
           )}
-        </Message>
-      )}
-      {status.kind === 'added' && <Message tone="success">Added to {status.deckName}.</Message>}
-      <div className="ls-form-actions">
-        <button type="submit" className="ls-btn ls-btn-primary" disabled={status.kind === 'saving'}>
-          <Icon name="add" />
-          Add card
-        </button>
-      </div>
-    </form>
+        </div>
+        <div className="ls-field ls-add-back">
+          <label className="ls-label" htmlFor="ls-add-back">
+            {kind === 'cloze' ? 'Extra (optional)' : 'Answer'}
+          </label>
+          <textarea
+            id="ls-add-back"
+            className="ls-input ls-textarea"
+            rows={3}
+            value={back}
+            onChange={(event) => setBack(event.target.value)}
+          />
+        </div>
+        <details className="ls-disclosure">
+          <summary>More options</summary>
+          <div className="ls-field">
+            <label className="ls-label" htmlFor="ls-add-tags">
+              Tags (optional)
+            </label>
+            <input
+              id="ls-add-tags"
+              className="ls-input"
+              value={tags}
+              placeholder="msk week1"
+              onChange={(event) => setTags(event.target.value)}
+            />
+            <span className="ls-hint">Separate tags with spaces.</span>
+          </div>
+          <button
+            type="button"
+            className="ls-btn ls-btn-ghost"
+            onClick={() => {
+              api
+                .openAnkiAdd()
+                .catch((error: unknown) =>
+                  setStatus({ kind: 'error', code: 'action', message: errorMessage(error) }),
+                )
+            }}
+          >
+            Open Anki's full editor
+          </button>
+        </details>
+        {status.kind === 'error' && (
+          <Message tone="error">
+            <p>{status.message}</p>
+            {status.code === 'duplicate' && (
+              <button type="button" className="ls-btn ls-btn-ghost" onClick={() => submit(true)}>
+                Add anyway
+              </button>
+            )}
+          </Message>
+        )}
+        {status.kind === 'added' && <Message tone="success">Added to {status.deckName}.</Message>}
+        <div className="ls-form-actions">
+          <button
+            type="submit"
+            className="ls-btn ls-btn-primary"
+            disabled={status.kind === 'saving'}
+          >
+            <Icon name="add" />
+            Add card
+          </button>
+        </div>
+      </form>
+    </div>
   )
 }
 

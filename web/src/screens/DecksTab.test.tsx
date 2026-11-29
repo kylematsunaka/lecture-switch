@@ -1,6 +1,8 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
+import type { Api } from '../api'
+import { sampleData } from '../sample'
 import { spyApi } from '../test/support'
 import { DecksTab } from './DecksTab'
 
@@ -34,7 +36,9 @@ describe('DecksTab', () => {
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Back' })).not.toBeChecked())
     const bar = screen.getByRole('status')
     expect(bar).toHaveTextContent('8 of 13 lessons on.')
-    expect(bar).toHaveTextContent(/Turned off Back\. (Today went from 88 to|Still 88)/)
+    await waitFor(() =>
+      expect(bar).toHaveTextContent(/Turned off Back\. (Today went from 88 to|Still 88)/),
+    )
   })
 
   test('a partly-on folder says how many are on, and a click turns the rest on', async () => {
@@ -79,7 +83,7 @@ describe('DecksTab', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled())
     await user.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Back' })).toBeChecked())
-    expect(api.switchDeck).toHaveBeenLastCalledWith(15, true, false)
+    await waitFor(() => expect(api.switchDeck).toHaveBeenLastCalledWith(15, true, false))
     expect(screen.getByRole('status')).toHaveTextContent('Undid: Turned off Back.')
     expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
   })
@@ -131,5 +135,82 @@ describe('DecksTab', () => {
       screen.getByRole('button', { name: /^Start \d+ cards in USU Official Anatomy Deck$/ }),
     )
     expect(api.study).toHaveBeenCalledWith(10)
+  })
+
+  test('a switch moves the moment it is pressed, before Anki has saved it', async () => {
+    let finish: () => void = () => undefined
+    const switchDeck = vi.fn<Api['switchDeck']>(
+      (deckId, on) =>
+        new Promise((resolve) => {
+          finish = () => resolve({ deckId, on, changed: 1, undo: 'Turn off Back' })
+        }),
+    )
+    const api = spyApi(sampleData(), { switchDeck })
+    const user = userEvent.setup()
+    render(<DecksTab api={api} onSeeCards={vi.fn()} onAddCard={vi.fn()} />)
+    await tree()
+    await user.click(screen.getByRole('switch', { name: 'Back' }))
+    // Nothing has come back from Anki yet, and the switch is already off.
+    expect(screen.getByRole('switch', { name: 'Back' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Vertebral Canal' })).toBeEnabled()
+    expect(screen.getByRole('status')).toHaveTextContent('8 of 13 lessons on. Turned off Back.')
+    finish()
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(/Today went from|Still/),
+    )
+  })
+
+  test('a change Anki refuses is put back and says why', async () => {
+    const switchDeck = vi
+      .fn<Api['switchDeck']>()
+      .mockRejectedValue(new Error('Anki is busy. Try again.'))
+    const api = spyApi(sampleData(), { switchDeck })
+    const user = userEvent.setup()
+    render(<DecksTab api={api} onSeeCards={vi.fn()} onAddCard={vi.fn()} />)
+    await tree()
+    await user.click(screen.getByRole('switch', { name: 'Back' }))
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Back' })).toBeChecked())
+    expect(screen.getByRole('alert')).toHaveTextContent('Anki is busy. Try again.')
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
+  })
+
+  test('right-clicking a lesson can turn on only that lesson', async () => {
+    const { api, user } = setup()
+    await tree()
+    fireEvent.contextMenu(screen.getByRole('switch', { name: 'Back' }), {
+      clientX: 20,
+      clientY: 30,
+    })
+    const menu = await screen.findByRole('menu', { name: 'Actions for Back' })
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.querySelector('.ls-menu-label')?.textContent),
+    ).toEqual(['Turn on only this', 'Turn off', 'Study', 'See its cards'])
+    await user.click(within(menu).getByRole('menuitem', { name: 'Turn on only this' }))
+    // The rest of the anatomy deck goes off at once; Back stays on.
+    expect(screen.getByRole('switch', { name: 'Back' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Vertebral Canal' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'MSK Week 1' })).toBeChecked()
+    await waitFor(() => expect(api.onlyThis).toHaveBeenCalledWith({ kind: 'deck', deckId: 15 }))
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Vertebral Canal' })).toBeChecked(),
+    )
+  })
+
+  test('a whole deck has no "only this", and a deck tree long enough splits into two columns', async () => {
+    const { user } = setup()
+    await tree()
+    fireEvent.contextMenu(screen.getByRole('checkbox', { name: 'USU Official Anatomy Deck' }), {
+      clientX: 20,
+      clientY: 30,
+    })
+    const menu = await screen.findByRole('menu', { name: 'Actions for USU Official Anatomy Deck' })
+    expect(within(menu).queryByRole('menuitem', { name: 'Turn on only this' })).toBeNull()
+    await user.keyboard('{Escape}')
+    const list = screen.getByRole('list', { name: 'Decks and lessons' })
+    expect(list).toHaveClass('ls-tree-splits')
+    expect(list.querySelectorAll('.ls-tree-colbreak')).toHaveLength(1)
   })
 })

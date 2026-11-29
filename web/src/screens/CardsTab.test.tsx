@@ -27,6 +27,8 @@ function Harness({
   usu = false,
   folderBy: initialFolderBy = {},
   recentTags: initialRecentTags = [],
+  cardMenu = true,
+  folderOpen = 'pages',
 }: {
   api: Api
   query?: Prefs['search']
@@ -34,11 +36,14 @@ function Harness({
   usu?: boolean
   folderBy?: Prefs['folderBy']
   recentTags?: string[]
+  cardMenu?: boolean
+  folderOpen?: 'pages' | 'inPlace'
 }) {
   const [query, setQuery] = useState(initialQuery ?? DEFAULT_PREFS.search)
   const [place, setPlace] = useState(initialPlace)
   const [folderBy, setFolderBy] = useState(initialFolderBy)
   const [recentTags, setRecentTags] = useState(initialRecentTags)
+  const [seenTips, setSeenTips] = useState<string[]>([])
   return (
     <>
       <CardsTab
@@ -48,6 +53,10 @@ function Harness({
         usu={usu}
         folderBy={folderBy}
         recentTags={recentTags}
+        cardMenu={cardMenu}
+        folderOpen={folderOpen}
+        seenTips={seenTips}
+        onTipSeen={(tip) => setSeenTips((previous) => [...previous, tip])}
         onTagUsed={(tag) => setRecentTags((previous) => rememberTag(previous, tag))}
         onQueryChange={setQuery}
         onPlaceChange={setPlace}
@@ -1064,7 +1073,10 @@ describe('a card’s menu and shortcuts', () => {
     expect(screen.getByText('4', { selector: '.ls-bar .ls-num' })).toBeVisible()
 
     await user.keyboard('?')
-    expect(screen.getByText('Move between cards')).toBeVisible()
+    const keys = screen.getByRole('dialog', { name: 'Keys on the Cards tab' })
+    expect(within(keys).getByText('Move between cards')).toBeVisible()
+    await user.keyboard('{Escape}')
+    expect(row).toHaveFocus()
 
     await user.keyboard('/')
     expect(screen.getByRole('searchbox', { name: 'Search cards' })).toHaveFocus()
@@ -1128,7 +1140,13 @@ describe('a folder’s menu', () => {
     render(<Harness api={api} place={{ by: 'deck', deckId: 14 }} />)
     fireEvent.contextMenu(await open('Back'), { clientX: 30, clientY: 40 })
     const menu = await menuFor('Back')
-    expect(labels(menu)).toEqual(['Open', 'Turn off', 'Tag its cards…', 'Study this deck'])
+    expect(labels(menu)).toEqual([
+      'Open',
+      'Turn on only this',
+      'Turn off',
+      'Tag its cards…',
+      'Study this deck',
+    ])
     await user.click(within(menu).getByRole('menuitem', { name: 'Turn off' }))
     expect(api.switchDeck).toHaveBeenCalledWith(15, false, true)
   })
@@ -1189,5 +1207,179 @@ describe('a folder’s menu', () => {
       'Tag its cards…',
       'Study this deck',
     ])
+  })
+})
+
+describe('changes on the Cards tab can be taken back', () => {
+  test('a folder switch says what it did and offers Undo', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={{ by: 'deck', deckId: 14 }} />)
+    const toggle = await screen.findByRole('switch', { name: 'Back' })
+    await user.click(toggle)
+    // The switch moves before Anki answers.
+    expect(toggle).not.toBeChecked()
+    expect(await screen.findByText('Back is off: 232 cards turned off.')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(api.undoChange).toHaveBeenCalledWith(expect.stringMatching(/^Turn off .*Back$/))
+    expect(await screen.findByText('Undid: Back is off: 232 cards turned off.')).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Back' })).toBeChecked())
+  })
+
+  test('the clean-up offers Undo too', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} />)
+    await user.click(await screen.findByRole('button', { name: 'Turn them off' }))
+    expect(await screen.findByText('7 cards turned off.')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(api.undoChange).toHaveBeenCalledWith('Clean up cards')
+  })
+
+  test('Turn on only this turns the rest of its deck off, as one step', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={{ by: 'deck', deckId: 14 }} />)
+    fireEvent.contextMenu(await open('Back'), { clientX: 30, clientY: 40 })
+    const menu = await screen.findByRole('menu', { name: 'Actions for Back' })
+    await user.click(within(menu).getByRole('menuitem', { name: 'Turn on only this' }))
+    expect(api.onlyThis).toHaveBeenCalledWith({ kind: 'deck', deckId: 15 })
+    expect(await screen.findByText(/^Only Back is on: /)).toBeVisible()
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Vertebral Canal' })).not.toBeChecked(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(api.undoChange).toHaveBeenCalledWith(expect.stringMatching(/^Turn on only .*Back$/))
+  })
+
+  test('a folder of a deck filed by topic can be the only one on', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={{ by: 'deck', deckId: 50 }} />)
+    fireEvent.contextMenu(await open('Beta blockers'), { clientX: 30, clientY: 40 })
+    const menu = await screen.findByRole('menu', { name: 'Actions for Beta blockers' })
+    await user.click(within(menu).getByRole('menuitem', { name: 'Turn on only this' }))
+    expect(api.onlyThis).toHaveBeenCalledWith({
+      kind: 'folder',
+      deckId: 50,
+      grouping: 'topic',
+      path: ['Beta blockers'],
+    })
+  })
+})
+
+describe('what the numbers on Cards mean', () => {
+  test('a deck says "to study", the figure Today and Start use', async () => {
+    render(<Harness api={spyApi()} />)
+    const row = (await open('MSK Week 1')).closest('li')
+    expect(row).toHaveTextContent('21 to study')
+    expect(row).not.toHaveTextContent('21 due')
+  })
+
+  test('Missed and Flagged narrow the list', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={ANATOMY} />)
+    await expectCount('7 results · 192 cards')
+    await user.click(screen.getByRole('radio', { name: 'Missed' }))
+    await expectCount('1 result · 2 cards')
+    expect(api.searchCards).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'missed' }))
+    await user.click(screen.getByRole('radio', { name: 'Flagged' }))
+    await expectCount('1 result · 2 cards')
+  })
+})
+
+describe('the card menu can be switched off, and says once how to use it', () => {
+  const BACK: Place = { by: 'deck', deckId: 15 }
+
+  test('a one-time tip sits beside the list until it is closed', async () => {
+    const user = userEvent.setup()
+    render(<Harness api={spyApi()} place={BACK} />)
+    const tip = await screen.findByRole('note')
+    expect(tip).toHaveTextContent('Right-click a card for its menu, or press ? for the keys.')
+    await user.click(within(tip).getByRole('button', { name: 'Close tip' }))
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+  })
+
+  test('with it off there is no menu, no keys and no tip', async () => {
+    const user = userEvent.setup()
+    const api = spyApi()
+    render(<Harness api={api} place={BACK} cardMenu={false} />)
+    await expectCount('4 results · 23 cards')
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    const row = await screen.findByRole('button', {
+      name: (name) => name.startsWith('Action of the trapezius'),
+    })
+    fireEvent.contextMenu(row, { clientX: 10, clientY: 10 })
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    row.focus()
+    await user.keyboard('s')
+    expect(api.setSuspended).not.toHaveBeenCalled()
+  })
+})
+
+describe('the layout follows the room it has', () => {
+  test('on a wide screen an opened card shows beside the list', async () => {
+    const original = globalThis.ResizeObserver
+    // A results area 1,600 pixels wide, as on a 34-inch monitor.
+    class Wide {
+      constructor(private readonly report: ResizeObserverCallback) {}
+      observe(target: Element) {
+        const entry = { target, contentRect: { width: 1600 } } as unknown as ResizeObserverEntry
+        this.report([entry], this)
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = Wide
+    try {
+      const user = userEvent.setup()
+      render(<Harness api={spyApi()} place={{ by: 'deck', deckId: 15 }} />)
+      const pane = await screen.findByRole('complementary', { name: 'Opened card' })
+      expect(pane).toHaveTextContent('Open a card to see its sides')
+      await user.click(
+        await screen.findByRole('button', {
+          name: (name) => name.startsWith('Action of the trapezius'),
+        }),
+      )
+      expect(within(pane).getByRole('heading', { name: 'Action of the trapezius' })).toBeVisible()
+      expect(await within(pane).findByText('Elevates and rotates the scapula')).toBeVisible()
+      // Nothing opens under the row itself.
+      expect(document.querySelector('.ls-card-detail')).toBeNull()
+      await user.click(within(pane).getByRole('button', { name: 'Close the card' }))
+      expect(pane).toHaveTextContent('Open a card to see its sides')
+    } finally {
+      globalThis.ResizeObserver = original
+    }
+  })
+
+  test('on a phone the folder tree folds to one line, and closes once a folder is picked', async () => {
+    // A phone-width window: only the narrow query holds.
+    const saved = Object.getOwnPropertyDescriptor(window, 'matchMedia')
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: query.includes('max-width: 760px'),
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }),
+    })
+    try {
+      const user = userEvent.setup()
+      render(<Harness api={spyApi()} folderOpen="inPlace" />)
+      const fold = (await screen.findByText(/^Folders/, { selector: 'summary' })).closest('details')
+      expect(fold).not.toBeNull()
+      expect(fold).toHaveAttribute('open')
+      const tree = within(await screen.findByRole('navigation', { name: 'Folder tree' }))
+      await user.click(await tree.findByRole('button', { name: 'Open MSK Week 1' }))
+      await waitFor(() => expect(fold).not.toHaveAttribute('open'))
+      expect(fold).toHaveTextContent('Folders · MSK Week 1')
+    } finally {
+      if (saved === undefined) Reflect.deleteProperty(window, 'matchMedia')
+      else Object.defineProperty(window, 'matchMedia', saved)
+    }
   })
 })

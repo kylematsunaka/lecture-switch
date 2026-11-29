@@ -223,7 +223,7 @@ class TestOpMessages:
         add_basic(collection, "q", "a", "Anatomy::Back")
         back = deck_id(collection, "Anatomy::Back")
         _, data = run_op(collection, request("switchDeck", deckId=back, on=False))
-        assert data == {"deckId": back, "on": False, "changed": 1}
+        assert data == {"deckId": back, "on": False, "changed": 1, "undo": "Turn off Back"}
         with pytest.raises(DeckError, match="no deck"):
             run_op(collection, request("switchDeck", deckId=999_999, on=True))
 
@@ -311,7 +311,7 @@ class TestTagMessages:
         ]
 
         _, switched = run_op(collection, request("switchTag", tag="Anatomy", on=False))
-        assert switched == {"tag": "Anatomy", "on": False, "changed": 1}
+        assert switched == {"tag": "Anatomy", "on": False, "changed": 1, "undo": "Turn off Anatomy"}
         found = run_sync(collection, request("searchCards", tag="Anatomy", state="suspended"))
         assert found["totalGroups"] == 1
 
@@ -364,7 +364,11 @@ class TestDetailAndCleanUp:
             "mediaIncomplete": False,
         }
         _, cleaned = run_op(collection, request("cleanUp"))
-        assert cleaned == {"suspended": 1, "byReason": {"extra-copy": 1}}
+        assert cleaned == {
+            "suspended": 1,
+            "byReason": {"extra-copy": 1},
+            "undo": "Clean up cards",
+        }
         assert run_sync(collection, request("checkUp"))["on"] == 0
 
         scoped = run_sync(
@@ -373,7 +377,7 @@ class TestDetailAndCleanUp:
         assert [group["cardIds"] for group in scoped["groups"]] == [[extra]]
 
         _, restored = run_op(collection, request("restoreCards", cardIds=[extra]))
-        assert restored == {"restored": 1}
+        assert restored == {"restored": 1, "undo": "Turn cards back on"}
 
     @pytest.mark.parametrize(
         "scope",
@@ -396,7 +400,7 @@ class TestActOnSearch:
         other = add_basic(collection, "femur", "back", "Deck")
 
         _, off = run_op(collection, request("actOnSearch", text="brachial", action="suspend"))
-        assert off == {"groups": 3, "cards": 3, "changed": 3}
+        assert off == {"groups": 3, "cards": 3, "changed": 3, "undo": "Turn off 3 search results"}
         assert card_ids(collection, other)[0] not in collection.find_cards("is:suspended")
 
         _, tagged = run_op(
@@ -450,9 +454,13 @@ class TestPackMessages:
         _, switched = run_op(
             collection, request("switchSessions", pack="m", sessionIds=["lab-1"], on=False)
         )
-        assert switched == {"on": False, "changed": 1}
+        assert switched == {"on": False, "changed": 1, "undo": "Turn off Lab lab-1"}
         _, hidden = run_op(collection, request("switchOutside", pack="m", on=False))
-        assert hidden == {"on": False, "changed": 1}
+        assert hidden == {
+            "on": False,
+            "changed": 1,
+            "undo": "Turn off cards not in the objectives",
+        }
         scoped = run_sync(
             collection, request("searchCards", scope={"kind": "outside", "pack": "m"})
         )
@@ -528,7 +536,7 @@ class TestGroupingMessages:
             collection,
             request("switchFolder", deckId=deck, grouping="tag:system", path=["renal"], on=False),
         )
-        assert switched == {"on": False, "changed": 4}
+        assert switched == {"on": False, "changed": 4, "undo": "Turn off renal"}
         after = run_sync(collection, request("groupFolders", deckId=deck, grouping="tag:system"))
         assert [each["active"] for each in after["folders"]] == [4, 4, 0]
 
@@ -608,7 +616,7 @@ class TestCardActionMessages:
         assert collection.find_notes("") == [kept.id]
 
         _, undone = run_op(collection, request("undoChange", label="Delete 1 note"))
-        assert undone == {}
+        assert undone == {"undo": None}
         assert sorted(collection.find_notes("")) == sorted([both.id, kept.id])
 
     def test_move_reports_the_deck(self, collection: Collection) -> None:
@@ -652,3 +660,117 @@ class TestCardActionMessages:
     ) -> None:
         with pytest.raises(BridgeError):
             run_op(collection, request(message, **args))
+
+
+class TestUndoNames:
+    def test_a_change_that_makes_no_step_offers_no_undo(self, collection: Collection) -> None:
+        note = add_basic(collection, "front", "back", "Deck")
+        run_op(collection, request("editTags", noteIds=[note.id], add=["Kept"], remove=[]))
+        # Turning on cards that are already on makes no step; Anki still names the tag edit.
+        _, data = run_op(
+            collection, request("setSuspended", cardIds=card_ids(collection, note), suspended=False)
+        )
+        assert data["undo"] is None
+
+    def test_every_change_that_makes_a_step_names_it(self, collection: Collection) -> None:
+        assert bridge.STEP_TYPES <= bridge.OP_TYPES
+        assert {"setSuspended", "addCard", "undoChange"}.isdisjoint(bridge.STEP_TYPES)
+
+    def test_the_name_given_undoes_that_change_and_nothing_older(
+        self, collection: Collection
+    ) -> None:
+        note = add_basic(collection, "front", "back", "Anatomy::Back")
+        run_op(collection, request("editTags", noteIds=[note.id], add=["Kept"], remove=[]))
+        back = deck_id(collection, "Anatomy::Back")
+        _, off = run_op(collection, request("switchDeck", deckId=back, on=False))
+        run_op(collection, request("undoChange", label=off["undo"]))
+        assert collection.find_cards("is:suspended") == []
+        assert collection.get_note(note.id).tags == ["Kept"]
+
+
+class TestOnlyThis:
+    def lessons(self, collection: Collection) -> dict[str, Any]:
+        notes = {
+            name: add_basic(collection, name, "back", f"Anatomy::MSK::{name}")
+            for name in ("Back", "Shoulder", "Arm")
+        }
+        notes["Other deck"] = add_basic(collection, "other", "back", "Korean")
+        return notes
+
+    def test_a_deck_turns_on_alone_within_its_course(self, collection: Collection) -> None:
+        notes = self.lessons(collection)
+        parked = add_basic(collection, "parked", "back", "Anatomy::MSK::Shoulder")
+        collection.sched.suspend_cards(card_ids(collection, parked))
+        collection.sched.suspend_cards(card_ids(collection, notes["Back"]))
+        back = deck_id(collection, "Anatomy::MSK::Back")
+
+        _, data = run_op(collection, request("onlyThis", kind="deck", deckId=back))
+
+        assert data == {"off": 2, "on": 1, "undo": "Turn on only Back"}
+        suspended = set(collection.find_cards("is:suspended"))
+        assert set(card_ids(collection, notes["Back"])).isdisjoint(suspended)
+        assert set(card_ids(collection, notes["Shoulder"])) <= suspended
+        # Another course is left alone.
+        assert set(card_ids(collection, notes["Other deck"])).isdisjoint(suspended)
+
+        # Turning the course back on brings everything back except the parked card.
+        run_op(collection, request("switchDeck", deckId=deck_id(collection, "Anatomy"), on=True))
+        assert set(collection.find_cards("is:suspended")) == set(card_ids(collection, parked))
+
+    def test_one_step_undoes_it(self, collection: Collection) -> None:
+        self.lessons(collection)
+        back = deck_id(collection, "Anatomy::MSK::Back")
+        _, data = run_op(collection, request("onlyThis", kind="deck", deckId=back))
+        run_op(collection, request("undoChange", label=data["undo"]))
+        assert collection.find_cards("is:suspended") == []
+
+    def test_a_folder_of_a_grouping_turns_on_alone(self, collection: Collection) -> None:
+        tagged: dict[str, list[int]] = {}
+        for system in ("cardio", "renal", "neuro"):
+            for word in ("one", "two", "three", "four"):
+                note = add_basic(collection, f"{system} {word}", "back", "Deck")
+                note.tags = [f"System::{system}"]
+                collection.update_note(note)
+                tagged.setdefault(system, []).extend(
+                    int(card) for card in card_ids(collection, note)
+                )
+        deck = deck_id_or_create(collection, "Deck")
+
+        _, data = run_op(
+            collection,
+            request("onlyThis", kind="folder", deckId=deck, grouping="tag:system", path=["renal"]),
+        )
+
+        assert data == {"off": 8, "on": 0, "undo": "Turn on only renal"}
+        assert set(collection.find_cards("is:suspended")) == set(tagged["cardio"] + tagged["neuro"])
+
+    def test_a_whole_deck_is_refused(self, collection: Collection) -> None:
+        self.lessons(collection)
+        with pytest.raises(DeckError, match="whole deck"):
+            run_op(
+                collection,
+                request("onlyThis", kind="deck", deckId=deck_id(collection, "Anatomy")),
+            )
+        with pytest.raises(BridgeError, match="deck or folder"):
+            run_op(collection, request("onlyThis", kind="tag", deckId=1))
+
+
+class TestNewFilters:
+    def test_missed_and_flagged(self, collection: Collection) -> None:
+        missed = add_basic(collection, "missed", "back", "Deck")
+        flagged = add_basic(collection, "flagged", "back", "Deck")
+        add_basic(collection, "plain", "back", "Deck")
+        card = missed.cards()[0]
+        card.lapses = 2
+        collection.update_card(card)
+        collection.set_user_flag_for_cards(1, card_ids(collection, flagged))
+
+        found = {
+            state: [
+                group["question"]
+                for group in run_sync(collection, request("searchCards", state=state))["groups"]
+            ]
+            for state in ("missed", "flagged")
+        }
+
+        assert found == {"missed": ["missed"], "flagged": ["flagged"]}

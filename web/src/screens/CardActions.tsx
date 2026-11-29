@@ -77,8 +77,25 @@ export const SHORTCUTS: readonly { keys: string; does: string }[] = [
   { keys: 'Delete', does: 'Delete' },
   { keys: '.', does: 'Open the menu (or right-click)' },
   { keys: '/', does: 'Search' },
+  { keys: '?', does: 'Show these keys' },
   { keys: 'Esc', does: 'Clear the selection' },
 ]
+
+/** The keys that work on the Cards tab, as a two-column list. */
+export function ShortcutList() {
+  return (
+    <dl className="ls-shortcut-list">
+      {SHORTCUTS.map((each) => (
+        <div key={each.keys}>
+          <dt>
+            <kbd>{each.keys}</kbd>
+          </dt>
+          <dd>{each.does}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
 
 /** Add tags to the rows, or take off the ones they have. Stays open for several changes. */
 export function TagsDialog({

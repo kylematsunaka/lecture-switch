@@ -34,6 +34,7 @@ from anki.models import NotetypeId
 from . import switching
 from .cards import NoteRow, NoteTypeInfo, describe, plain_text, read_notetype
 from .curriculum import PackCards
+from .decks import OFF_KEY, park_before_off, read_off_record, top_deck_ids
 from .topics import topic_paths
 
 KINDS: Final = ("week", "subdeck", "tag", "field", "added", "type", "topic", "none")
@@ -743,6 +744,34 @@ def switch_folder(
     )
     col.set_config(FOLDERS_OFF_KEY, record, undoable=True)
     return col.merge_undo_entries(position), changed
+
+
+def only_folder(
+    col: Collection, data: DeckCards, grouped: Grouped, path: FolderPath
+) -> tuple[OpChanges, int, int, str]:
+    """Turn on one folder's cards and turn off the rest of the deck, as one undo step.
+
+    Cards suspended before stay suspended both ways: the deck switches'
+    record is filled first, the way switching the decks off would.
+    """
+    if not path:
+        raise GroupingError("name a folder; a whole deck is switched from Decks")
+    wanted = cards_in(data, grouped, path)
+    if not wanted:
+        raise GroupingError("that folder has no cards")
+    record = read_off_record(col)
+    deck_ids = top_deck_ids(col, data.deck_id)
+    title = "the cards in no folder" if path == (OTHER,) else path[-1].replace("_", " ")
+    label = f"Turn on only {title}"
+    position = col.add_custom_undo_entry(label)
+    kept = park_before_off(col, record, deck_ids)
+    active, _ = switching.split_by_state(col, {card.id for card in data.cards} - wanted)
+    switching.suspend(col, active)
+    _, parked_or_off = switching.split_by_state(col, wanted)
+    to_unsuspend = [card for card in parked_or_off if card not in kept]
+    switching.unsuspend(col, to_unsuspend)
+    col.set_config(OFF_KEY, record, undoable=True)
+    return col.merge_undo_entries(position), len(active), len(to_unsuspend), label
 
 
 def record_key(deck_id: int, grouping_id: str, path: FolderPath) -> str:

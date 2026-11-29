@@ -3141,3 +3141,311 @@ body.reduce-motion .ls-app *::after {
     display: none;
   }
 }
+
+/* ── Columns on a wide screen (2026-11-29) ──
+   Width goes to columns, never to stretch: a row whose name and numbers sit a
+   metre apart is harder to read than two shorter columns. Each container
+   decides from its own width, so the same rule holds in Anki's narrower panes. */
+
+/* A container query styles what is inside the container, never the container itself,
+   so each one measures the box around the thing it lays out. */
+.ls-app .ls-decks-main,
+.ls-app .ls-add-room {
+  container-type: inline-size;
+}
+
+.ls-app .ls-decks-main {
+  container-name: decks;
+}
+
+/* Decks: a long tree splits into two columns at a deck or top folder. */
+@container decks (min-width: 1500px) {
+  .ls-app .ls-tree-splits {
+    columns: 2;
+    column-gap: 40px;
+  }
+
+  .ls-app .ls-tree-splits > .ls-tree-row {
+    break-inside: avoid;
+  }
+
+  .ls-app .ls-tree-splits > .ls-tree-colbreak {
+    break-before: column;
+  }
+
+  /* One header can't sit over two columns, so each number says what it is. */
+  .ls-app .ls-decks-main:has(.ls-tree-splits) .ls-tree-head {
+    display: none;
+  }
+
+  /* Each column's row stays on one line: the name gives way, never the switch. */
+  .ls-app .ls-tree-splits .ls-tree-switch {
+    flex-wrap: nowrap;
+  }
+
+  .ls-app .ls-tree-splits .ls-tree-name {
+    flex-basis: 120px;
+  }
+
+  .ls-app .ls-tree-splits .ls-tree-nums {
+    gap: 10px;
+  }
+
+  .ls-app .ls-tree-splits .ls-tree-num {
+    width: auto;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .ls-app .ls-tree-splits .ls-tree-lab {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    color: var(--color-text-secondary);
+    font-family: var(--font-sans);
+    font-size: var(--t-micro);
+  }
+}
+
+/* Cards: an opened card sits beside the list and stays in view as the list scrolls. */
+.ls-app .ls-results-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+
+.ls-app .ls-card-pane {
+  position: sticky;
+  top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 18px 22px;
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-raised);
+}
+
+.ls-app .ls-card-pane > .ls-empty {
+  margin: 0;
+}
+
+.ls-app .ls-card-pane-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ls-app .ls-card-pane-head .ls-h2 {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* The picture is what the card is about: it takes the pane's width. */
+.ls-app .ls-card-pane .ls-card-image {
+  width: 100%;
+  max-height: 60vh;
+  object-fit: contain;
+}
+
+/* Add: where the card goes on one line, question beside answer, picture below. */
+.ls-app .ls-add-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px 24px;
+}
+
+.ls-app .ls-add-where > :first-child {
+  flex: 1 1 320px;
+}
+
+@container (min-width: 980px) {
+  .ls-app .ls-add-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px 24px;
+  }
+
+  .ls-app .ls-add-form > * {
+    grid-column: 1 / -1;
+  }
+
+  .ls-app .ls-add-form > .ls-add-front {
+    grid-column: 1;
+  }
+
+  /* The answer sits on the question's row, ahead of the previews and picture. */
+  .ls-app .ls-add-form > .ls-add-back {
+    grid-column: 2;
+    grid-row: 2;
+  }
+}
+
+/* The Add button is always on screen, however long the card. */
+.ls-app .ls-add-form > .ls-form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 0 -24px -20px;
+  padding: 12px 24px;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: 0 -1px 0 var(--color-border-subtle);
+}
+
+/* Settings: its sections in two columns once each can be 480px wide, one below that. */
+.ls-app .ls-settings {
+  columns: 480px 2;
+  column-gap: 24px;
+}
+
+.ls-app .ls-settings > .ls-section {
+  break-inside: avoid;
+  margin: 0 0 16px;
+}
+
+.ls-app .ls-usage {
+  width: 100%;
+  max-width: 520px;
+  margin: 8px 0;
+  border-collapse: collapse;
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-usage th,
+.ls-app .ls-usage td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  text-align: left;
+}
+
+.ls-app .ls-usage td.ls-num,
+.ls-app .ls-usage th:last-child {
+  text-align: right;
+}
+
+/* A one-time tip beside the list it is about. */
+.ls-app .ls-tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0;
+  padding: 6px 6px 6px 14px;
+  border-radius: var(--radius-input);
+  background: var(--color-primary-tint);
+  color: var(--color-text);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-tip-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-input);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ls-app .ls-tip-close:hover {
+  background: rgb(14 18 21 / 0.08);
+}
+
+/* Phone: the folder tree folds to one line so the cards are in view. */
+.ls-app .ls-folders-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.ls-app .ls-folders-here {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  /* The tabs and Settings share one line; Settings keeps its name for screen readers. */
+  .ls-app .ls-header {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+  }
+
+  .ls-app .ls-settings-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .ls-app .ls-settings-button {
+    min-width: 44px;
+    padding: 0 10px;
+  }
+
+  /* The pinned bar takes one line of buttons, not three. */
+  .ls-app .ls-bar {
+    gap: 6px 8px;
+    padding: 8px 16px;
+  }
+
+  .ls-app .ls-bar .ls-bar-text {
+    flex: 1 1 100%;
+  }
+
+  .ls-app .ls-bar .ls-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 8px;
+  }
+
+  .ls-app .ls-add-form > .ls-form-actions {
+    margin: 0 -16px -20px;
+    padding: 10px 16px;
+  }
+}
+
+/* Phone: a card's title gets the row; the picture shrinks and the status chip
+   drops under the title instead of squeezing it to a few letters a line. */
+@media (max-width: 640px) {
+  .ls-app .ls-card-head .ls-card-summary {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 10px 12px 10px 4px;
+  }
+
+  .ls-app .ls-card-summary .ls-thumb {
+    width: 40px;
+    height: 40px;
+  }
+
+  .ls-app .ls-card-summary .ls-card-text {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+
+  .ls-app .ls-card-pick {
+    width: 40px;
+    margin-left: 0;
+  }
+
+  .ls-app .ls-card-summary .ls-chip {
+    margin-left: auto;
+  }
+}

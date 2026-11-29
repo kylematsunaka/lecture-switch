@@ -104,6 +104,65 @@ def switch_deck(
     return col.merge_undo_entries(position), changed
 
 
+def only_deck(col: Collection, deck_id: int) -> tuple[OpChanges, int, int, str]:
+    """Turn on one lesson or folder and turn off the rest of its top-level deck, as one step.
+
+    This is the usual way to study one lesson: everything else in the course
+    goes off, and the lesson and everything under it comes on. Parked cards
+    stay parked both ways. Returns the step, the cards turned off, the cards
+    turned on, and the step's name in Anki's undo list.
+    """
+    name = col.decks.name_if_exists(DeckId(deck_id))
+    if name is None:
+        raise DeckError(f"no deck with id {deck_id}")
+    deck = col.decks.get(DeckId(deck_id), default=False)
+    if deck is None or deck["dyn"]:
+        raise DeckError("a filtered deck can't be switched; switch its home deck")
+    parts = name.split("::")
+    if len(parts) == 1:
+        raise DeckError("this is a whole deck already; pick a lesson or folder inside it")
+    top_id = col.decks.id_for_name(parts[0])
+    if top_id is None:
+        raise DeckError(f'no deck named "{parts[0]}"')
+    inside = {int(each) for each in col.decks.deck_and_child_ids(DeckId(deck_id))}
+    others = [int(each) for each in col.decks.deck_and_child_ids(top_id) if int(each) not in inside]
+    record = read_off_record(col)
+    label = f"Turn on only {parts[-1]}"
+    position = col.add_custom_undo_entry(label)
+    turned_off = _turn_off(col, others, record)
+    turned_on = _turn_on(col, sorted(inside), record)
+    col.set_config(OFF_KEY, record, undoable=True)
+    return col.merge_undo_entries(position), turned_off, turned_on, label
+
+
+def top_deck_ids(col: Collection, deck_id: int) -> list[int]:
+    """The top-level deck holding `deck_id`, and every deck under it."""
+    name = col.decks.name_if_exists(DeckId(deck_id))
+    if name is None:
+        raise DeckError(f"no deck with id {deck_id}")
+    top_id = col.decks.id_for_name(name.split("::")[0])
+    if top_id is None:
+        raise DeckError(f'no deck named "{name.split("::")[0]}"')
+    return [int(each) for each in col.decks.deck_and_child_ids(top_id)]
+
+
+def park_before_off(
+    col: Collection, record: dict[str, list[int]], deck_ids: Sequence[int]
+) -> set[int]:
+    """Remember the cards each deck had suspended already, as a deck switch does before Off.
+
+    Only a deck with cards still on gets a list, and one that has a list keeps
+    it. Returns every card any of these decks keeps parked.
+    """
+    kept: set[int] = set()
+    for deck_id in deck_ids:
+        key = str(deck_id)
+        if key not in record and _cards(col, deck_id, suspended=False):
+            record[key] = _cards(col, deck_id, suspended=True)[:MAX_KEPT_PER_DECK]
+        kept.update(record.get(key, []))
+    return kept
+
+
 def read_off_record(col: Collection) -> dict[str, list[int]]:
     """The switched-off decks and the cards each had suspended already.
 

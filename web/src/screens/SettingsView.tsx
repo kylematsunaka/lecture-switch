@@ -15,7 +15,9 @@ const BACKGROUND_CHOICES: readonly Choice<Background>[] = [
   { value: 'graphite', label: 'Dark gray' },
 ]
 import type { DeckEntry, DecksData, Pace, PackData } from '../types'
+import { clearUsage, readUsage, USAGE_NAMES, type UsageEvent } from '../usage'
 import { errorMessage, useLoad } from '../useLoad'
+import { ShortcutList } from './CardActions'
 
 /** Everything a student rarely changes, out of the way of studying. */
 export function SettingsView({
@@ -26,6 +28,8 @@ export function SettingsView({
   folderBy,
   background = 'mist',
   onBackgroundChange = () => undefined,
+  cardMenu = true,
+  onCardMenuChange = () => undefined,
   onUsuChange,
   onAutoCleanChange,
   onFolderByChange,
@@ -38,6 +42,9 @@ export function SettingsView({
   folderBy: Prefs['folderBy']
   background?: Background
   onBackgroundChange?: (background: Background) => void
+  /** Right-click menus and one-key shortcuts on the Cards tab. */
+  cardMenu?: boolean
+  onCardMenuChange?: (on: boolean) => void
   onUsuChange: (usu: boolean) => void
   onAutoCleanChange: (autoClean: boolean) => void
   /** Remember a deck's way of filing; null goes back to the one that fits best. */
@@ -54,77 +61,85 @@ export function SettingsView({
     <>
       <h1 className="ls-h1">Settings</h1>
       {actionError !== null && <Message tone="error">{actionError}</Message>}
-      <section className="ls-card ls-section" aria-labelledby="ls-home-title">
-        <h2 className="ls-h2" id="ls-home-title">
-          Lecture Switch screen
-        </h2>
-        <Switch
-          label="Show Lecture Switch in place of Anki's deck list"
-          checked
-          onChange={(shown) => run(api.setClassicHome(!shown))}
-        />
-        <p className="ls-hint">
-          Off puts Anki&apos;s own screens back. Your cards and what you turned off stay as they
-          are. Tools › Lecture Switch home turns this on again.
-        </p>
-      </section>
-      <section className="ls-card ls-section" aria-labelledby="ls-look-title">
-        <h2 className="ls-h2" id="ls-look-title">
-          Appearance
-        </h2>
-        <Segmented
-          legend="Background"
-          options={BACKGROUND_CHOICES}
-          value={background}
-          onChange={onBackgroundChange}
-        />
-        <p className="ls-hint">Anki&apos;s night mode uses its own dark background.</p>
-      </section>
-      {decks.state.status === 'loading' && <SkeletonRows rows={3} label="Loading settings" />}
-      {decks.state.status === 'error' && (
-        <LoadError message={decks.state.message} onRetry={decks.reload} />
-      )}
-      {decks.state.status === 'ready' && decks.state.data.decks.length > 0 && (
-        <PaceSection
-          api={api}
-          decks={decks.state.data}
-          preferredDeckId={preferredDeckId}
-          onAction={run}
-        />
-      )}
-      <section className="ls-card ls-section" aria-labelledby="ls-folders-title">
-        <h2 className="ls-h2" id="ls-folders-title">
-          Folders
-        </h2>
-        <p className="ls-hint">
-          How each deck is filed on the Cards tab. Cards stay in their decks.
-        </p>
-        <FolderSettings api={api} usu={usu} folderBy={folderBy} onChange={onFolderByChange} />
-      </section>
-      <section className="ls-card ls-section" aria-labelledby="ls-clean-title">
-        <h2 className="ls-h2" id="ls-clean-title">
-          Clean-up
-        </h2>
-        <Switch
-          label="Turn off broken cards and extra copies automatically"
-          checked={autoClean}
-          onChange={onAutoCleanChange}
-        />
-        <p className="ls-hint">
-          Nothing is deleted. Cards › Broken cards and extra copies lists them.
-        </p>
-      </section>
-      <section className="ls-card ls-section" aria-labelledby="ls-school-title">
-        <h2 className="ls-h2" id="ls-school-title">
-          School
-        </h2>
-        <Switch label="I study at USU" checked={usu} onChange={onUsuChange} />
-        {usu ? (
-          <Packs api={api} />
-        ) : (
-          <p className="ls-hint">Sorts USU decks by week and lab, from curriculum packs.</p>
+      <div className="ls-settings">
+        <section className="ls-card ls-section" aria-labelledby="ls-home-title">
+          <h2 className="ls-h2" id="ls-home-title">
+            Lecture Switch screen
+          </h2>
+          <Switch
+            label="Show Lecture Switch in place of Anki's deck list"
+            checked
+            onChange={(shown) => run(api.setClassicHome(!shown))}
+          />
+          <p className="ls-hint">Tools › Lecture Switch home turns it back on.</p>
+        </section>
+        <section className="ls-card ls-section" aria-labelledby="ls-look-title">
+          <h2 className="ls-h2" id="ls-look-title">
+            Appearance
+          </h2>
+          <Segmented
+            legend="Background"
+            options={BACKGROUND_CHOICES}
+            value={background}
+            onChange={onBackgroundChange}
+          />
+          {inNightMode() && (
+            <p className="ls-hint">Anki&apos;s night mode uses its own dark background.</p>
+          )}
+        </section>
+        {decks.state.status === 'loading' && <SkeletonRows rows={3} label="Loading settings" />}
+        {decks.state.status === 'error' && (
+          <LoadError message={decks.state.message} onRetry={decks.reload} />
         )}
-      </section>
+        {decks.state.status === 'ready' && decks.state.data.decks.length > 0 && (
+          <PaceSection
+            api={api}
+            decks={decks.state.data}
+            preferredDeckId={preferredDeckId}
+            onAction={run}
+          />
+        )}
+        <section className="ls-card ls-section" aria-labelledby="ls-folders-title">
+          <h2 className="ls-h2" id="ls-folders-title">
+            Folders on the Cards tab
+          </h2>
+          <FolderSettings api={api} usu={usu} folderBy={folderBy} onChange={onFolderByChange} />
+        </section>
+        <section className="ls-card ls-section" aria-labelledby="ls-clean-title">
+          <h2 className="ls-h2" id="ls-clean-title">
+            Clean-up
+          </h2>
+          <Switch
+            label="Turn off broken cards and extra copies automatically"
+            checked={autoClean}
+            onChange={onAutoCleanChange}
+          />
+          <p className="ls-hint">Nothing is deleted.</p>
+        </section>
+        <section className="ls-card ls-section" aria-labelledby="ls-keys-title">
+          <h2 className="ls-h2" id="ls-keys-title">
+            Keyboard shortcuts
+          </h2>
+          <Switch
+            label="Right-click menu and keys on the Cards tab"
+            checked={cardMenu}
+            onChange={onCardMenuChange}
+          />
+          {cardMenu && <ShortcutList />}
+        </section>
+        <section className="ls-card ls-section" aria-labelledby="ls-school-title">
+          <h2 className="ls-h2" id="ls-school-title">
+            School
+          </h2>
+          <Switch label="I study at USU" checked={usu} onChange={onUsuChange} />
+          {usu ? (
+            <Packs api={api} />
+          ) : (
+            <p className="ls-hint">Sorts USU decks by week and lab, from curriculum packs.</p>
+          )}
+        </section>
+      </div>
+      <Usage />
       <details className="ls-disclosure">
         <summary>Advanced</summary>
         <div className="ls-actions">
@@ -138,6 +153,57 @@ export function SettingsView({
         </div>
       </details>
     </>
+  )
+}
+
+const inNightMode = (): boolean =>
+  document.documentElement.classList.contains('night-mode') ||
+  document.body.classList.contains('nightMode')
+
+/** How often each feature has been used on this computer, most used first. */
+function Usage() {
+  const [counts, setCounts] = useState(() => readUsage())
+  const rows = (Object.entries(counts) as [UsageEvent, number][]).sort((a, b) => b[1] - a[1])
+  const total = rows.reduce((sum, [, count]) => sum + count, 0)
+  return (
+    <details className="ls-disclosure">
+      <summary>
+        What you use: {formatCount(total)} {total === 1 ? 'use' : 'uses'} counted on this computer
+      </summary>
+      {rows.length === 0 ? (
+        <p className="ls-hint">Nothing counted yet.</p>
+      ) : (
+        <>
+          <table className="ls-usage">
+            <thead>
+              <tr>
+                <th scope="col">Feature</th>
+                <th scope="col">Times used</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([event, count]) => (
+                <tr key={event}>
+                  <td>{USAGE_NAMES[event]}</td>
+                  <td className="ls-num">{formatCount(count)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button
+            type="button"
+            className="ls-btn ls-btn-ghost ls-btn-small"
+            onClick={() => {
+              clearUsage()
+              setCounts({})
+            }}
+          >
+            Clear the counts
+          </button>
+        </>
+      )}
+      <p className="ls-hint">Counted here only, never sent anywhere.</p>
+    </details>
   )
 }
 

@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { Api } from '../api'
 import { LoadError, Segmented, SkeletonRows, type Choice } from '../controls'
 import { breakable, formatCount } from '../format'
 import { Icon } from '../Icon'
-import { buildTree, isFolder, subtree, type DeckNode, type DeckTree } from '../tree'
+import { Menu, type MenuItem, type MenuPoint } from '../Menu'
+import { buildTree, isFolder, pathTo, subtree, type DeckNode, type DeckTree } from '../tree'
 import type { HomeData } from '../types'
+import { track } from '../usage'
 import { errorMessage, useLoad } from '../useLoad'
 
 type Show = 'all' | 'on' | 'due'
@@ -17,6 +19,8 @@ const SHOW_CHOICES: readonly Choice<Show>[] = [
 
 // A message names up to this many lessons, then counts the rest.
 const MAX_NAMES = 5
+// A tree this long splits into two columns where the window is wide enough.
+const MIN_ROWS_TO_SPLIT = 8
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many)
 const lessonsWord = (count: number) => `${count} ${plural(count, 'lesson', 'lessons')}`
@@ -61,6 +65,46 @@ interface Step {
   before: { id: number; on: boolean }[]
 }
 
+type Target = { id: number; on: boolean }
+
+/**
+ * The tree as it will be once the switches pressed so far are saved: each
+ * lesson in `overlay` shows the state it was switched to, so a switch moves
+ * the moment it is pressed and Anki catches up in the background.
+ */
+function withOverlay(tree: DeckTree, overlay: ReadonlyMap<number, boolean>): DeckTree {
+  if (overlay.size === 0) return tree
+  return buildTree(
+    [...tree.byId.values()].map((node) => {
+      const on = overlay.get(node.id)
+      if (on === undefined) return node
+      return { ...node, ownActive: on ? Math.max(node.ownActive, node.ownCards, 1) : 0 }
+    }),
+  )
+}
+
+/**
+ * Where a long tree splits into a second column: at the row nearest the middle
+ * that starts a deck or one of its top folders, so no folder is cut in two.
+ */
+export function columnBreak(rows: readonly { depth: number }[]): number | null {
+  if (rows.length < MIN_ROWS_TO_SPLIT) return null
+  let best: number | null = null
+  rows.forEach((row, index) => {
+    if (index === 0 || row.depth > 1) return
+    const distance = Math.abs(index - rows.length / 2)
+    if (best === null || distance < Math.abs(best - rows.length / 2)) best = index
+  })
+  return best
+}
+
+/** Where a menu opens for a right-click, or under the row when the keyboard asked for it. */
+function menuPoint(event: { clientX: number; clientY: number }, row: HTMLElement): MenuPoint {
+  if (event.clientX !== 0 || event.clientY !== 0) return { x: event.clientX, y: event.clientY }
+  const box = row.getBoundingClientRect()
+  return { x: box.left + 40, y: box.bottom - 6 }
+}
+
 const stateOf = (lessons: readonly DeckNode[]): State => {
   const on = lessons.filter(isOn).length
   return on === 0 ? 'off' : on === lessons.length ? 'on' : 'mixed'
@@ -85,15 +129,31 @@ export function DecksTab({
     'decks',
   )
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
-  const [busy, setBusy] = useState(false)
   const [history, setHistory] = useState<Step[]>([])
   const [closed, setClosed] = useState<ReadonlySet<number>>(new Set())
   const [show, setShow] = useState<Show>('all')
   const [query, setQuery] = useState('')
+  // Switches pressed and not yet read back from Anki: lesson id -> on.
+  const [overlay, setOverlay] = useState<ReadonlyMap<number, boolean>>(new Map())
+  const [menu, setMenu] = useState<{ at: MenuPoint; row: Row } | null>(null)
+  // Changes run one after another, in the order they were pressed.
+  const chain = useRef<Promise<unknown>>(Promise.resolve())
+  const pending = useRef(0)
+  // Today's total before the first of the changes now being saved, for the message.
+  const totalBefore = useRef<number | null>(null)
+  const lastWhat = useRef('')
+  const menuOpener = useRef<HTMLElement | null>(null)
+  const closeMenu = useCallback(() => {
+    setMenu(null)
+    if (menuOpener.current?.isConnected) menuOpener.current.focus()
+  }, [])
 
   const fail = (error: unknown) => setMessage({ text: errorMessage(error), error: true })
-  const run = (action: Promise<unknown>) => {
-    action.catch(fail)
+  /** Run something after every change already pressed, so studying never starts early. */
+  const run = (action: () => Promise<unknown>) => {
+    const work = chain.current.then(action)
+    chain.current = work.catch(() => undefined)
+    work.catch(fail)
   }
 
   if (loaded.state.status === 'loading') {
@@ -112,14 +172,16 @@ export function DecksTab({
       </>
     )
   }
-  const { home, tree } = loaded.state.data
+  const { home } = loaded.state.data
+  const saved = loaded.state.data.tree
+  const tree = withOverlay(saved, overlay)
 
   if (tree.roots.length === 0) {
     return (
       <>
         <h1 className="ls-h1">Decks</h1>
         {message !== null && <p role="alert">{message.text}</p>}
-        <FirstRun onAddCard={onAddCard} onImport={() => run(api.importDeck())} />
+        <FirstRun onAddCard={onAddCard} onImport={() => run(() => api.importDeck())} />
       </>
     )
   }
@@ -168,30 +230,67 @@ export function DecksTab({
   const hidden = everyLesson.filter((lesson) => !matches(lesson))
   const hiddenOn = hidden.filter(isOn)
 
-  /** Switch lessons, read the counts again, and say what changed. */
-  const change = (
-    calls: () => Promise<unknown>,
-    what: string,
-    touched: readonly DeckNode[],
-    undoing: boolean,
-  ) => {
-    const before = touched.map((lesson) => ({ id: lesson.id, on: isOn(lesson) }))
-    setBusy(true)
-    calls()
-      .then(() => Promise.all([api.home(), api.deckTree()]))
+  /** Read Anki's counts again once every pressed switch is saved, and say what changed. */
+  const readBack = () => {
+    Promise.all([api.home(), api.deckTree()])
       .then(([nextHome, data]) => {
+        // A switch pressed while this was being read will read again when it is saved.
+        if (pending.current > 0) return
         loaded.set({ home: nextHome, tree: buildTree(data.decks) })
-        const was = home.dueTotal
+        setOverlay(new Map())
+        const was = totalBefore.current ?? nextHome.dueTotal
         const now = nextHome.dueTotal
+        totalBefore.current = null
         const tail =
           was === now
             ? `Still ${formatCount(now)} ${plural(now, 'card', 'cards')} today.`
             : `Today went from ${formatCount(was)} to ${formatCount(now)} ${plural(now, 'card', 'cards')}.`
-        setMessage({ text: `${undoing ? 'Undid: ' : ''}${what}. ${tail}`, error: false })
-        setHistory((steps) => (undoing ? steps.slice(0, -1) : [...steps, { what, before }]))
+        setMessage({ text: `${lastWhat.current}. ${tail}`, error: false })
       })
       .catch(fail)
-      .finally(() => setBusy(false))
+  }
+
+  /**
+   * Show the switches at once, save in the background, and read the counts
+   * again when everything pressed is saved. A change that fails is put back.
+   */
+  const change = (
+    calls: () => Promise<unknown>,
+    what: string,
+    targets: readonly Target[],
+    undoing: boolean,
+  ) => {
+    const before = targets.flatMap((target) => {
+      const lesson = tree.byId.get(target.id)
+      return lesson === undefined ? [] : [{ id: lesson.id, on: isOn(lesson) }]
+    })
+    const step: Step = { what, before }
+    setOverlay((previous) => {
+      const next = new Map(previous)
+      for (const target of targets) next.set(target.id, target.on)
+      return next
+    })
+    setHistory((steps) => (undoing ? steps.slice(0, -1) : [...steps, step]))
+    lastWhat.current = `${undoing ? 'Undid: ' : ''}${what}`
+    setMessage({ text: `${lastWhat.current}.`, error: false })
+    if (pending.current === 0) totalBefore.current = home.dueTotal
+    pending.current += 1
+    const work = chain.current.then(calls)
+    chain.current = work.catch(() => undefined)
+    work
+      .catch((error: unknown) => {
+        setOverlay((previous) => {
+          const next = new Map(previous)
+          for (const target of targets) next.delete(target.id)
+          return next
+        })
+        if (!undoing) setHistory((steps) => steps.filter((each) => each !== step))
+        fail(error)
+      })
+      .finally(() => {
+        pending.current -= 1
+        if (pending.current === 0) readBack()
+      })
   }
 
   /** One call per lesson, in order, so a failure stops before the rest. */
@@ -202,6 +301,7 @@ export function DecksTab({
   const toggle = (row: Row) => {
     const turnOn = stateOf(row.listed) !== 'on'
     const touched = row.listed.filter((lesson) => isOn(lesson) !== turnOn)
+    const targets = row.listed.map((lesson) => ({ id: lesson.id, on: turnOn }))
     const whole = row.listed.length === row.lessons.length
     const name = row.kind === 'loose' ? `cards in ${titleOf(row.node)} itself` : titleOf(row.node)
     const what =
@@ -216,17 +316,70 @@ export function DecksTab({
         : whole
           ? () => api.switchDeck(row.node.id, turnOn, true)
           : each(row.listed.map((lesson) => ({ id: lesson.id, on: turnOn })))
-    change(calls, what, touched, false)
+    change(calls, what, targets, false)
+  }
+
+  /** The one lesson or folder on, the rest of its deck off: the usual way to study one thing. */
+  const onlyThis = (row: Row) => {
+    const root = pathTo(tree, row.node.id)[0]
+    if (root === undefined || root.id === row.node.id) return
+    const inside = new Set(lessonsIn(row.node).map((lesson) => lesson.id))
+    const targets = lessonsIn(root).map((lesson) => ({ id: lesson.id, on: inside.has(lesson.id) }))
+    track('only-this')
+    change(
+      () => api.onlyThis({ kind: 'deck', deckId: row.node.id }),
+      `Turned on only ${titleOf(row.node)}`,
+      targets,
+      false,
+    )
+  }
+
+  const menuItems = (row: Row): MenuItem[] => {
+    const state = stateOf(row.lessons)
+    const items: MenuItem[] = []
+    const root = pathTo(tree, row.node.id)[0]
+    if (row.kind !== 'loose' && root !== undefined && root.id !== row.node.id) {
+      items.push({
+        key: 'only',
+        label: 'Turn on only this',
+        icon: 'play',
+        onSelect: () => onlyThis(row),
+      })
+    }
+    items.push({
+      key: 'switch',
+      label: state === 'on' ? 'Turn off' : 'Turn on',
+      icon: state === 'on' ? 'pause' : 'play',
+      onSelect: () => toggle(row),
+    })
+    if (row.kind !== 'loose') {
+      if (row.node.due > 0) {
+        items.push({
+          key: 'study',
+          label: 'Study',
+          icon: 'play',
+          separated: true,
+          onSelect: () => run(() => api.study(row.node.id)),
+        })
+      }
+      items.push({
+        key: 'cards',
+        label: 'See its cards',
+        icon: 'list',
+        separated: row.node.due === 0,
+        onSelect: () => onSeeCards(row.node.id),
+      })
+    }
+    return items
   }
 
   const setAll = (on: boolean) => {
-    const touched = everyLesson.filter((lesson) => isOn(lesson) !== on)
     change(
       async () => {
         for (const root of tree.roots) await api.switchDeck(root.id, on, true)
       },
       `Turned all ${everyLesson.length} lessons ${on ? 'on' : 'off'}`,
-      touched,
+      everyLesson.map((lesson) => ({ id: lesson.id, on })),
       false,
     )
   }
@@ -234,9 +387,9 @@ export function DecksTab({
   const last = history.at(-1)
   const undo = () => {
     if (last === undefined) return
-    const lessons = last.before.flatMap((entry) => tree.byId.get(entry.id) ?? [])
-    change(each(last.before), last.what, lessons, true)
+    change(each(last.before), last.what, last.before, true)
   }
+  const split = text === '' ? columnBreak(rows) : null
 
   const target =
     tree.roots.length === 1
@@ -271,8 +424,7 @@ export function DecksTab({
                 <button
                   type="button"
                   className="ls-btn ls-btn-start"
-                  disabled={busy}
-                  onClick={() => run(api.study(target.id))}
+                  onClick={() => run(() => api.study(target.id))}
                 >
                   <Icon name="play" />
                   Start {formatCount(target.due)} {plural(target.due, 'card', 'cards')}
@@ -337,7 +489,7 @@ export function DecksTab({
             <button
               type="button"
               className="ls-btn ls-btn-ghost"
-              onClick={() => run(api.importDeck())}
+              onClick={() => run(() => api.importDeck())}
             >
               <Icon name="upload" />
               Import a deck
@@ -356,16 +508,24 @@ export function DecksTab({
             <span className="ls-tree-num">New</span>
             <span className="ls-tree-num">Learning</span>
             <span className="ls-tree-num">Due</span>
-            <span className="ls-tree-state">Study</span>
+            <span className="ls-tree-state">On or off</span>
           </div>
 
-          <ul className="ls-tree" aria-label="Decks and lessons">
-            {rows.map((row) => (
+          <ul
+            className={`ls-tree${split !== null ? ' ls-tree-splits' : ''}`}
+            aria-label="Decks and lessons"
+          >
+            {rows.map((row, index) => (
               <TreeRow
                 key={`${row.kind}:${row.node.id}`}
                 row={row}
-                busy={busy}
+                columnStart={index === split}
                 onToggle={() => toggle(row)}
+                onMenu={(at, opener) => {
+                  menuOpener.current = opener
+                  track('deck-menu')
+                  setMenu({ at, row })
+                }}
                 onFold={() =>
                   setClosed((previous) => {
                     const next = new Set(previous)
@@ -374,7 +534,7 @@ export function DecksTab({
                     return next
                   })
                 }
-                onStudy={() => run(api.study(row.node.id))}
+                onStudy={() => run(() => api.study(row.node.id))}
                 onSeeCards={() => onSeeCards(row.node.id)}
               />
             ))}
@@ -389,11 +549,20 @@ export function DecksTab({
             <summary>What Off does to your cards</summary>
             <p>
               Off suspends that lesson&apos;s cards in Anki. On brings them back. Nothing is
-              deleted.
+              deleted. Right-click a lesson to turn on only that one.
             </p>
           </details>
         </div>
       </div>
+      {menu !== null && (
+        <Menu
+          label={`Actions for ${titleOf(menu.row.node)}`}
+          title={titleOf(menu.row.node)}
+          items={menuItems(menu.row)}
+          at={menu.at}
+          onClose={closeMenu}
+        />
+      )}
 
       <div className="ls-bar">
         <p className="ls-bar-text" role={message?.error === true ? 'alert' : 'status'}>
@@ -406,7 +575,7 @@ export function DecksTab({
         <button
           type="button"
           className="ls-btn ls-btn-secondary ls-btn-small"
-          disabled={busy || last === undefined}
+          disabled={last === undefined}
           onClick={undo}
         >
           <Icon name="undo" />
@@ -415,7 +584,7 @@ export function DecksTab({
         <button
           type="button"
           className="ls-btn ls-btn-secondary ls-btn-small"
-          disabled={busy || onCount === 0}
+          disabled={onCount === 0}
           onClick={() => setAll(false)}
         >
           Turn all off
@@ -423,7 +592,7 @@ export function DecksTab({
         <button
           type="button"
           className="ls-btn ls-btn-secondary ls-btn-small"
-          disabled={busy || onCount === everyLesson.length}
+          disabled={onCount === everyLesson.length}
           onClick={() => setAll(true)}
         >
           Turn all on
@@ -495,15 +664,18 @@ function Numbers({ node }: { node: DeckNode }) {
 
 function TreeRow({
   row,
-  busy,
+  columnStart,
   onToggle,
+  onMenu,
   onFold,
   onStudy,
   onSeeCards,
 }: {
   row: Row
-  busy: boolean
+  /** The first row of the second column, on a screen wide enough for two. */
+  columnStart: boolean
   onToggle: () => void
+  onMenu: (at: MenuPoint, opener: HTMLElement) => void
   onFold: () => void
   onStudy: () => void
   onSeeCards: () => void
@@ -537,9 +709,18 @@ function TreeRow({
   )
   return (
     <li
-      className={`ls-tree-row${kind === 'folder' ? ' ls-tree-folder' : ''}${state === 'off' && kind !== 'plain' ? ' ls-off' : ''}`}
+      className={`ls-tree-row${kind === 'folder' ? ' ls-tree-folder' : ''}${state === 'off' && kind !== 'plain' ? ' ls-off' : ''}${columnStart ? ' ls-tree-colbreak' : ''}`}
       style={{ paddingLeft: 8 + row.depth * 28 }}
       data-depth={Math.min(row.depth, 3)}
+      onContextMenu={(event) => {
+        if (kind === 'plain') return
+        event.preventDefault()
+        const element = event.currentTarget
+        onMenu(
+          menuPoint(event, element),
+          element.querySelector<HTMLElement>('.ls-tree-switch') ?? element,
+        )
+      }}
     >
       {kind === 'folder' ? (
         <button
@@ -569,7 +750,6 @@ function TreeRow({
           aria-checked={state === 'mixed' ? 'mixed' : state === 'on'}
           aria-label={name}
           aria-describedby={`ls-tree-word-${kind}-${node.id}`}
-          disabled={busy}
           onClick={onToggle}
         >
           {body}

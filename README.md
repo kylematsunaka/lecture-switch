@@ -34,6 +34,13 @@ The plan is `/Users/kylematsunaka/test/plans/2026-11-10-med-curriculum-addon.md`
   - **Delete** removes the whole note and says how many notes and cards first. Delete, move and tag changes each have an Undo that only works while that change is still the last one in Anki.
   - **Keys:** arrows or J/K move, X selects (Shift-click for a range), S switches, T tags, M moves, E edits, Delete deletes, `.` opens the menu, `/` searches.
   - **Folders** have a menu too: open, turn on or off, tag every card inside, study.
+- **Playbook pass (2026-11-29):** the app checked against Kyle's app playbook and his prompts.
+  - **Switches move at once** on Decks and Cards and save in the background; a refused change is put back and says why.
+  - **"Turn on only this"** on a lesson or folder (right-click, on Decks or Cards) turns the rest of its deck off in one step.
+  - **Undo on every change message** on Cards: folder switches, the clean-up, "Change all", only-this.
+  - **Columns on wide screens:** the deck tree splits in two, an opened card sits beside the list, Add puts question beside answer with Add card always in view, and Settings runs in two columns. On a phone the folder tree folds to one line.
+  - **Settings** lists the keyboard shortcuts with a switch to turn the card menu and keys off, and shows what is used (counted on this computer only).
+  - **Missed and Flagged** filters; deck folders say "to study", the same figure Today and Start use.
 
 ## Try it in Anki
 
@@ -137,6 +144,8 @@ AnKing isn't in the fixtures yet, because no export of it exists on this machine
 
 ## Layout
 
+`CLAUDE.md` holds the standing rules for working on this repo.
+
 | Path | What |
 |---|---|
 | `src/lecture_switch/` | the add-on folder Anki loads |
@@ -156,6 +165,7 @@ AnKing isn't in the fixtures yet, because no export of it exists on this machine
 | `web/src/labels.ts`, `tree.ts` | deck-name labels and the folder tree |
 | `web/src/folders.ts` | the Cards tab's folders by deck, tag, week, clean-up reason, or a deck's own grouping |
 | `web/src/filing.ts`, `FolderBy.tsx` | what each way of filing is called and why it fits; the picker |
+| `web/src/layout.ts`, `usage.ts` | width and phone checks, switches that move at once, and the local usage counts |
 | `web/src/Menu.tsx`, `Dialog.tsx`, `screens/CardActions.tsx` | the right-click menu, its dialogs (tags, move, delete) and the shortcut list |
 | `web/src/screens/GroupRow.tsx` | one row of cards, and what it shows when opened |
 | `web/src/annotate.ts`, `draw.ts`, `picture.ts`, `PictureEditor.tsx` | the picture labeling tools |
