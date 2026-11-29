@@ -490,7 +490,7 @@ export function CardsTab({
           id="ls-card-search"
           className="ls-input"
           type="search"
-          placeholder="e.g. brachial plexus"
+          placeholder={inPlace ? `${searchLabel}…` : 'e.g. brachial plexus'}
           value={draft}
           maxLength={200}
           onChange={(event) => setDraft(event.target.value)}
@@ -645,27 +645,37 @@ export function CardsTab({
         )}
         <div className={inPlace ? 'ls-split-main' : undefined}>
           {inPlace && (
+            // Where you are, the way the deck is filed, the search and its filters: two lines.
             <header className="ls-open-head">
-              {crumbsEl}
-              <h2 className="ls-open-title">
-                <Icon name={isTop(here) ? 'list' : 'folder'} />
-                {openTitle}
-              </h2>
-              {searchForm}
-              <details
-                className="ls-disclosure"
-                open={filtersOpen}
-                onToggle={(event) => setFiltersOpen(event.currentTarget.open)}
-              >
-                <summary>Filters: {filterSummary}</summary>
+              <div className="ls-open-top">
+                <Crumbs
+                  crumbs={crumbs}
+                  backToCards={here.by === 'cleanup'}
+                  onOpen={go}
+                  parentsOnly
+                />
+                <h2 className="ls-open-title">
+                  <Icon name={isTop(here) ? 'list' : 'folder'} />
+                  <span className="ls-open-name">{openTitle}</span>
+                </h2>
+                {filingPicker}
+              </div>
+              <div className="ls-open-find">
+                {searchForm}
+                <button
+                  type="button"
+                  className="ls-btn ls-btn-secondary ls-open-toggle"
+                  aria-expanded={filtersOpen}
+                  aria-controls="ls-open-filters"
+                  onClick={() => setFiltersOpen(!filtersOpen)}
+                >
+                  Filters: {filterSummary}
+                  <Icon name="chevron" />
+                </button>
+              </div>
+              <div id="ls-open-filters" className="ls-open-panel" hidden={!filtersOpen}>
                 {filters}
-              </details>
-              {filingPicker !== null && (
-                <details className="ls-disclosure">
-                  <summary>How this deck is filed</summary>
-                  {filingPicker}
-                </details>
-              )}
+              </div>
             </header>
           )}
           {!inPlace &&
@@ -853,21 +863,25 @@ function Crumbs({
   crumbs,
   backToCards,
   onOpen,
+  parentsOnly = false,
 }: {
   crumbs: Crumb[]
   backToCards: boolean
   onOpen: (place: Place) => void
+  /** Only the folders above, each with its arrow; a heading beside it names the open one. */
+  parentsOnly?: boolean
 }) {
   const trail = backToCards ? [{ label: 'All decks', place: TOP_PLACES.deck }, ...crumbs] : crumbs
   if (trail.length < 2) return null
+  const shown = parentsOnly ? trail.slice(0, -1) : trail
   return (
     <nav className="ls-breadcrumbs" aria-label="Folders">
       <ol>
-        {trail.map((crumb, index) => {
-          const last = index === trail.length - 1
+        {shown.map((crumb, index) => {
+          const last = !parentsOnly && index === trail.length - 1
           return (
             <li key={`${crumb.label}:${index}`} aria-current={last ? 'page' : undefined}>
-              {index > 0 && <Icon name="chevron" />}
+              {!parentsOnly && index > 0 && <Icon name="chevron" />}
               {last ? (
                 <span className="ls-crumb-current">{crumb.label}</span>
               ) : (
@@ -876,6 +890,7 @@ function Crumbs({
                   {crumb.label}
                 </button>
               )}
+              {parentsOnly && <Icon name="chevron" />}
             </li>
           )
         })}
@@ -1472,16 +1487,6 @@ function Results({
           </button>
         </p>
       )}
-      <label className="ls-select-all">
-        <input
-          type="checkbox"
-          checked={everyPicked}
-          onChange={() =>
-            setPicked(everyPicked ? new Set() : new Set(results.groups.map((group) => group.key)))
-          }
-        />
-        Select all {shown} listed
-      </label>
       {done !== null && (
         <p className="ls-tree-note ls-done-note">
           <span role="status">{done.text}</span>
@@ -1499,6 +1504,29 @@ function Results({
       )}
       <div className={beside ? 'ls-results-split' : undefined}>
         <div className="ls-results-list">
+          <div className="ls-card-columns">
+            <label className="ls-select-all">
+              <input
+                type="checkbox"
+                checked={everyPicked}
+                onChange={() =>
+                  setPicked(
+                    everyPicked ? new Set() : new Set(results.groups.map((group) => group.key)),
+                  )
+                }
+              />
+              Select all {shown} listed
+            </label>
+            <span className="ls-col-label" aria-hidden="true">
+              Type
+            </span>
+            <span className="ls-col-label" aria-hidden="true">
+              Next review
+            </span>
+            <span className="ls-col-label" aria-hidden="true">
+              Tags
+            </span>
+          </div>
           {sectionsOf(results.groups).map((section, index) => (
             <section key={`${section.deck}:${index}`} className="ls-result-section">
               <SectionHeading deck={section.deck} />

@@ -17,7 +17,6 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Final, NamedTuple
 
-from anki.cards import CardId
 from anki.collection import Collection, OpChanges, SearchNode
 from anki.consts import (
     MODEL_CLOZE,
@@ -29,6 +28,8 @@ from anki.consts import (
 )
 from anki.decks import DeckId
 from anki.models import NotetypeId
+
+from . import switching
 
 STATES: Final = (
     "all",
@@ -78,6 +79,7 @@ _PICTURE_TYPE_FIELDS = frozenset(
     {_OCCLUSION_ID_FIELD, "occlusion", "occludedimage", "original image", "labelledimage"}
 )
 MAX_LABELS_SHOWN = 3
+MAX_GROUP_TAGS = 8
 MAX_LABEL_CHARS = 40
 _HEADER_FIELDS = frozenset({"header", "title"})
 
@@ -150,6 +152,15 @@ class CardGroup:
     occlusion: bool
     states: dict[str, int]
     due: int
+    # The first note's tags, at most MAX_GROUP_TAGS of them.
+    tags: tuple[str, ...] = ()
+    # Days until the soonest card that is on comes up (0: today or overdue); None
+    # when none is scheduled (new, or off).
+    next_in: int | None = None
+    # The longest interval, in days, and every card's misses and reviews added up.
+    interval: int = 0
+    lapses: int = 0
+    reviews: int = 0
 
 
 @dataclass(frozen=True)
@@ -191,6 +202,9 @@ class NoteRow:
     # (card id, home deck, queue, type, due), and each card's template number beside it.
     cards: list[tuple[int, int, int, int, int]] = field(default_factory=list)
     ordinals: list[int] = field(default_factory=list)
+    # The note's tags as Anki stores them, and each card's (interval, misses, reviews).
+    tags: str = ""
+    history: list[tuple[int, int, int]] = field(default_factory=list)
 
 
 def search_groups(
@@ -287,6 +301,8 @@ def group_notes(col: Collection, notes: Sequence[NoteRow]) -> list[CardGroup]:
         for _, _, queue, card_type, _ in cards:
             name = card_state(queue, card_type)
             states[name] = states.get(name, 0) + 1
+        history = [each for note, _ in entries for each in note.history]
+        scheduled = [days for card in cards if (days := days_until(card, today)) is not None]
         groups.append(
             CardGroup(
                 key=key,
@@ -301,6 +317,11 @@ def group_notes(col: Collection, notes: Sequence[NoteRow]) -> list[CardGroup]:
                 occlusion=first.occlusion,
                 states=states,
                 due=sum(1 for card in cards if is_due(card, today)),
+                tags=tuple(entries[0][0].tags.split()[:MAX_GROUP_TAGS]),
+                next_in=min(scheduled) if scheduled else None,
+                interval=max((interval for interval, _, _ in history), default=0),
+                lapses=sum(lapses for _, lapses, _ in history),
+                reviews=sum(reps for _, _, reps in history),
             )
         )
     groups.sort(
@@ -420,21 +441,53 @@ def load_notes(
         placeholders = ",".join("?" for _ in chunk)
         rows = col.db.all(
             "select n.id, n.mid, n.flds, c.id, "  # noqa: S608 (placeholders only)
-            "case when c.odid != 0 then c.odid else c.did end, c.queue, c.type, c.due, c.ord "
+            "case when c.odid != 0 then c.odid else c.did end, c.queue, c.type, c.due, c.ord, "
+            "n.tags, c.ivl, c.lapses, c.reps "
             f"from notes n join cards c on c.nid = n.id where n.id in ({placeholders}) "
             "order by n.id, c.ord",
             *chunk,
         )
-        for note_id, notetype_id, fields, card_id, home, queue, card_type, due, ordinal in rows:
+        for (
+            note_id,
+            notetype_id,
+            fields,
+            card_id,
+            home,
+            queue,
+            card_type,
+            due,
+            ordinal,
+            tags,
+            interval,
+            lapses,
+            reps,
+        ) in rows:
             if only_cards is not None and int(card_id) not in only_cards:
                 continue
             note = notes.get(int(note_id))
             if note is None:
-                note = NoteRow(int(note_id), int(notetype_id), str(fields).split(_FIELD_SEPARATOR))
+                note = NoteRow(
+                    int(note_id),
+                    int(notetype_id),
+                    str(fields).split(_FIELD_SEPARATOR),
+                    tags=str(tags).strip(),
+                )
                 notes[note.id] = note
             note.cards.append((int(card_id), int(home), int(queue), int(card_type), int(due)))
             note.ordinals.append(int(ordinal))
+            note.history.append((int(interval), int(lapses), int(reps)))
     return list(notes.values())
+
+
+def days_until(card: tuple[int, int, int, int, int], today: int) -> int | None:
+    """Days until a card that is on comes up, 0 when it is due now; None if it isn't scheduled."""
+    _, _, queue, _, due = card
+    if queue == QUEUE_TYPE_LRN:
+        # Due is a time of day in seconds, so it comes up today.
+        return 0
+    if queue in (QUEUE_TYPE_REV, QUEUE_TYPE_DAY_LEARN_RELEARN):
+        return max(due - today, 0)
+    return None
 
 
 def is_due(card: tuple[int, int, int, int, int], today: int) -> bool:
@@ -489,14 +542,29 @@ def build_query(
     return col.build_search_string(*nodes)
 
 
-def set_suspended(col: Collection, card_ids: Sequence[int], suspended: bool) -> OpChanges:
-    """Suspend or unsuspend cards, as one undoable step in Anki."""
+def set_suspended(
+    col: Collection, card_ids: Sequence[int], suspended: bool
+) -> tuple[OpChanges, str | None]:
+    """Turn cards off or on, as one named undo step in Anki. Returns the step's name.
+
+    Only cards that change are touched, so the ledger of cards the add-on
+    turned off (switching.LEDGER_KEY) never claims a card Anki suspended.
+    When none change, no step is made and the name is None.
+    """
     if not card_ids or len(card_ids) > MAX_CARD_IDS:
         raise CardSearchError(f"give 1 to {MAX_CARD_IDS} card ids, got {len(card_ids)}")
-    ids = [CardId(card_id) for card_id in card_ids]
+    active, parked = switching.split_by_state(col, card_ids)
+    changing = active if suspended else parked
+    if not changing:
+        return OpChanges(), None
+    noun = "card" if len(changing) == 1 else "cards"
+    label = f"Turn {'off' if suspended else 'on'} {len(changing)} {noun}"
+    position = col.add_custom_undo_entry(label)
     if suspended:
-        return col.sched.suspend_cards(ids)
-    return col.sched.unsuspend_cards(ids)
+        switching.suspend(col, active)
+    else:
+        switching.unsuspend(col, parked)
+    return col.merge_undo_entries(position), label
 
 
 def card_states(col: Collection, card_ids: Sequence[int]) -> dict[int, str]:

@@ -141,10 +141,23 @@ class TestSyncMessages:
             "image",
             "copies",
             "occlusion",
+            "tags",
+            "nextIn",
+            "interval",
+            "lapses",
+            "reviews",
             "states",
             "due",
         }
-        assert data["groups"][0]["states"] == {"new": 1}
+        group = data["groups"][0]
+        assert group["states"] == {"new": 1}
+        # A new card isn't scheduled and has no history yet.
+        assert (group["nextIn"], group["interval"], group["lapses"], group["reviews"]) == (
+            None,
+            0,
+            0,
+            0,
+        )
 
     @pytest.mark.parametrize(("arg", "value"), [("state", "mastered"), ("kind", "video")])
     def test_search_cards_rejects_an_unknown_filter(
@@ -480,8 +493,55 @@ class TestPackMessages:
         assert early["sessions"][0]["taught"] is False
 
 
+class TestRevertMessages:
+    def test_revert_takes_back_lessons_through_the_pack_then_deletes_it(
+        self, collection: Collection, tmp_path: Path
+    ) -> None:
+        inside = add_basic(collection, "in the lab", "A", "Deck")
+        outside = add_basic(collection, "not named", "A", "Deck")
+        bridge.configure(tmp_path / "packs")
+        bridge.install_pack(
+            collection,
+            pack_file(tmp_path, [lab("lab-1", [inside.guid])], [{"guid": outside.guid}]),
+        )
+        run_op(collection, request("switchSessions", pack="m", sessionIds=["lab-1"], on=False))
+        run_op(collection, request("switchOutside", pack="m", on=False))
+        # As if turned off before the ledger existed: only the pack can say which cards.
+        collection.remove_config("lectureSwitchSuspended")
+
+        preview = run_sync(collection, request("revertPreview"))
+        assert preview == {"cards": 2, "notes": 1, "presets": 0, "records": 1, "packs": 1}
+
+        _, done = run_op(collection, request("revertAll"))
+
+        assert done == {
+            "cards": 2,
+            "notes": 1,
+            "presets": 0,
+            "records": 1,
+            "packs": 1,
+            "undo": None,
+        }
+        assert collection.find_cards("is:suspended") == []
+        assert run_sync(collection, request("curriculum")) == {"packs": []}
+        assert list((tmp_path / "packs").glob("*.json")) == []
+
+
+def test_a_reviewed_card_says_when_it_comes_up_and_how_it_has_gone(
+    collection: Collection,
+) -> None:
+    note = add_basic(collection, "Brachial plexus", "C5-T1", "Anatomy")
+    collection.sched.set_due_date(card_ids(collection, note), "4")
+    note.tags = ["Week_1", "Upper_limb"]
+    collection.update_note(note)
+    group = run_sync(collection, request("searchCards", text="plexus"))["groups"][0]
+    assert group["nextIn"] == 4
+    assert group["interval"] >= 1
+    assert group["tags"] == ["Upper_limb", "Week_1"]
+
+
 def test_every_message_type_has_exactly_one_kind() -> None:
-    kinds = [bridge.SYNC_TYPES, bridge.OP_TYPES, bridge.ACTION_TYPES]
+    kinds = [bridge.SYNC_TYPES, bridge.OP_TYPES, bridge.ACTION_TYPES, bridge.APP_TYPES]
     assert sum(len(kind) for kind in kinds) == len(set().union(*kinds))
 
 

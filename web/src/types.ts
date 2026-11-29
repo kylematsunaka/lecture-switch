@@ -110,6 +110,15 @@ export interface CardGroup {
   image: string | null
   copies: number
   occlusion: boolean
+  /** The first note's tags, as Anki stores them. */
+  tags: string[]
+  /** Days until the soonest card that is on comes up (0: today); null when none is scheduled. */
+  nextIn: number | null
+  /** The longest interval, in days. */
+  interval: number
+  /** Times forgotten after being learned, every card added up. */
+  lapses: number
+  reviews: number
   states: Partial<Record<CardState, number>>
   due: number
 }
@@ -338,4 +347,35 @@ export interface PictureInput {
 export interface AddedCard {
   noteId: number
   deckName: string
+}
+
+/** What Settings > Revert would take back, or took back. */
+export interface RevertCounts {
+  /** Cards Lecture Switch turned off that are still off. */
+  cards: number
+  /** Notes carrying one of its tags. */
+  notes: number
+  /** Deck option presets whose daily limits it changed. */
+  presets: number
+  /** Its records in the collection. */
+  records: number
+  packs: number
+}
+
+/** The add-on's version and where its updates stand. */
+export interface UpdateStatus {
+  version: string
+  auto: boolean
+  /** Why this copy can't update itself (a development copy, an AnkiWeb copy), or null. */
+  blocked: string | null
+  checking: boolean
+  /** Seconds since 1970 of the last check, or null. */
+  checkedAt: number | null
+  /** The version the feed named at the last check. */
+  latest: string | null
+  /** A download waiting for Anki to close. */
+  pending: { version: string; notes: string } | null
+  error: string | null
+  /** The files are replaced; Anki needs a restart. */
+  restart: boolean
 }

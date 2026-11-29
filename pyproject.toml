@@ -1,6 +1,6 @@
 [project]
 name = "lecture-switch"
-version = "0.1.0"
+version = "0.2.0"
 description = "An Anki add-on that switches cards on by lecture from a curriculum pack."
 # Anki 25.07.5 bundles CPython 3.13; the add-on runs inside it.
 requires-python = ">=3.13,<3.14"

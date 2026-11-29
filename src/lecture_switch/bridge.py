@@ -27,7 +27,7 @@ from typing import Any, Final, TypeGuard
 from anki.collection import Collection, OpChanges
 from anki.decks import DeckId
 
-from . import actions, health, switching
+from . import actions, health, revert, switching
 from .adding import MAX_CAPTION_CHARS, MAX_PICTURE_BYTES, AddError, NewCard, Picture, add_card
 from .cards import (
     KINDS,
@@ -70,7 +70,7 @@ from .grouping import (
 )
 from .home import HomeData, build_home
 from .pace import MAX_PER_DAY, MAX_RETENTION, MIN_RETENTION, Pace, PaceError, read_pace, save_pace
-from .pack import PackError
+from .pack import Pack, PackError
 from .tags import (
     EDIT_UNDO_LABEL,
     MAX_NOTES_PER_EDIT,
@@ -109,10 +109,13 @@ SYNC_TYPES: Final = frozenset(
         "groupFolders",
         "noteCounts",
         "noteTags",
+        "revertPreview",
     }
 )
 # Reads that scan every note; Anki answers these from a background thread.
-SLOW_TYPES: Final = frozenset({"tagTree", "checkUp", "curriculum", "groupings", "groupFolders"})
+SLOW_TYPES: Final = frozenset(
+    {"tagTree", "checkUp", "curriculum", "groupings", "groupFolders", "revertPreview"}
+)
 OP_TYPES: Final = frozenset(
     {
         "addCard",
@@ -130,6 +133,7 @@ OP_TYPES: Final = frozenset(
         "moveCards",
         "undoChange",
         "onlyThis",
+        "revertAll",
     }
 )
 # Changes that always make one named undo step of their own (add_custom_undo_entry).
@@ -147,6 +151,7 @@ STEP_TYPES: Final = frozenset(
         "deleteNotes",
         "moveCards",
         "onlyThis",
+        "revertAll",
     }
 )
 SEARCH_ACTIONS: Final = ("suspend", "unsuspend", "addTag", "removeTag")
@@ -164,6 +169,9 @@ ACTION_TYPES: Final = frozenset(
         "setClassicHome",
     }
 )
+# About the add-on itself rather than the collection: its version and updates.
+# anki_entry answers these; they need the network and Anki's add-on manager.
+APP_TYPES: Final = frozenset({"updateStatus", "setAutoUpdate", "checkUpdate", "finishRevert"})
 _MISSING: Final = object()
 
 
@@ -231,7 +239,7 @@ def parse_request(message: str) -> Request:
     if not _is_int(request_id) or request_id < 0:
         raise BridgeError(f'"id" must be a whole number, got {request_id!r}')
     kind = raw.get("type")
-    if kind not in SYNC_TYPES | OP_TYPES | ACTION_TYPES:
+    if kind not in SYNC_TYPES | OP_TYPES | ACTION_TYPES | APP_TYPES:
         raise BridgeError(f"unknown message type {kind!r}")
     args = raw.get("args", {})
     if not isinstance(args, dict):
@@ -489,6 +497,25 @@ def _curriculum(col: Collection, _args: dict[str, Any]) -> dict[str, Any]:
     return {"packs": [pack_message(resolve(col, pack)) for pack in pack_store().load_all()]}
 
 
+def installed_packs() -> list[Pack]:
+    return [] if _pack_store is None else list(_pack_store.load_all())
+
+
+def footprint_message(found: revert.Footprint, packs: int) -> dict[str, Any]:
+    return {
+        "cards": found.cards,
+        "notes": found.notes,
+        "presets": found.presets,
+        "records": found.records,
+        "packs": packs,
+    }
+
+
+def _revert_preview(col: Collection, _args: dict[str, Any]) -> dict[str, Any]:
+    packs = installed_packs()
+    return footprint_message(revert.footprint(col, packs), len(packs))
+
+
 def _remove_pack(_col: Collection, args: dict[str, Any]) -> dict[str, Any]:
     pack_store().remove(str_arg(args, "key", max_chars=40))
     return {}
@@ -559,10 +586,10 @@ def _add_card(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[st
 def _set_suspended(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
     raw_ids = int_list_arg(args, "cardIds", maximum=MAX_CARD_IDS)
     suspended = bool_arg(args, "suspended")
-    changes = set_suspended(col, raw_ids, suspended)
+    changes, label = set_suspended(col, raw_ids, suspended)
     # An unsuspended card goes back to new or review; the screen shows which.
     states = {str(card_id): state for card_id, state in card_states(col, raw_ids).items()}
-    return changes, {"cardIds": raw_ids, "suspended": suspended, "states": states}
+    return changes, {"cardIds": raw_ids, "suspended": suspended, "states": states, "undo": label}
 
 
 def _switch_deck(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
@@ -622,6 +649,19 @@ def _only_this(col: Collection, args: dict[str, Any]) -> tuple[OpChanges, dict[s
     else:
         raise BridgeError('"kind" must be deck or folder')
     return changes, {"off": off, "on": on, "undo": label}
+
+
+def _revert_all(col: Collection, _args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
+    """Take back what the add-on did to the collection, then delete the installed packs.
+
+    The packs go after the collection step, since lessons turned off before the
+    ledger existed are found through them. Removing the add-on's own settings
+    and the add-on itself is anki_entry's part.
+    """
+    changes, found = revert.revert(col, installed_packs())
+    removed = 0 if _pack_store is None else _pack_store.remove_all()
+    # Anki's Edit > Undo can take the collection step back; the screen doesn't offer to.
+    return changes, {**footprint_message(found, removed), "undo": None}
 
 
 def _clean_up(col: Collection, _args: dict[str, Any]) -> tuple[OpChanges, dict[str, Any]]:
@@ -718,6 +758,7 @@ _SYNC_HANDLERS: Final[dict[str, Callable[[Collection, dict[str, Any]], dict[str,
     "groupings": _groupings,
     "groupFolders": _group_folders,
     "noteCounts": _note_counts,
+    "revertPreview": _revert_preview,
     "noteTags": _note_tags,
 }
 _OP_HANDLERS: Final[
@@ -738,6 +779,7 @@ _OP_HANDLERS: Final[
     "undoChange": _undo_change,
     "onlyThis": _only_this,
     "actOnSearch": _act_on_search,
+    "revertAll": _revert_all,
 }
 
 
@@ -805,6 +847,11 @@ def groups_message(results: GroupResults) -> dict[str, Any]:
                 "image": group.image,
                 "copies": group.copies,
                 "occlusion": group.occlusion,
+                "tags": list(group.tags),
+                "nextIn": group.next_in,
+                "interval": group.interval,
+                "lapses": group.lapses,
+                "reviews": group.reviews,
                 "states": group.states,
                 "due": group.due,
             }

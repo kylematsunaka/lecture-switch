@@ -4,11 +4,17 @@ Off suspends the set's cards. On unsuspends them, except the cards that were
 already suspended when the set went off, so a leech the student parked stays
 parked. Each kind of switch keeps its lists under its own collection config
 key, so they sync with the collection and never mix with the deck switches.
+
+Every card the add-on suspends also goes into one ledger (LEDGER_KEY), and
+leaves it when the add-on unsuspends it, so Settings > Revert can find every
+card Lecture Switch turned off whichever switch did it. `suspend` and
+`unsuspend` here are the only way the add-on suspends cards.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from typing import Final
 
 from anki.cards import CardId
 from anki.collection import Collection
@@ -16,6 +22,9 @@ from anki.consts import QUEUE_TYPE_SUSPENDED
 
 MAX_KEPT = 50_000
 MAX_RECORD_KEY_CHARS = 300
+# Collection config: the ids of cards the add-on suspended and hasn't unsuspended.
+LEDGER_KEY: Final = "lectureSwitchSuspended"
+MAX_LEDGER = 500_000
 _CHUNK = 500
 
 Record = dict[str, list[int]]
@@ -82,13 +91,95 @@ def turn_on(col: Collection, record: Record, key: str, card_ids: Iterable[int]) 
 
 
 def suspend(col: Collection, card_ids: Sequence[int]) -> None:
+    """Suspend cards that are on, and enter them in the ledger.
+
+    Callers pass cards that are on (split_by_state); a card that was suspended
+    already belongs to whoever suspended it, so it must not be passed here.
+    """
     if card_ids:
         col.sched.suspend_cards([CardId(card) for card in card_ids])
+        _write_ledger(col, read_ledger(col) | set(card_ids))
 
 
 def unsuspend(col: Collection, card_ids: Sequence[int]) -> None:
+    """Unsuspend cards, and take them out of the ledger."""
     if card_ids:
         col.sched.unsuspend_cards([CardId(card) for card in card_ids])
+        ledger = read_ledger(col)
+        if not ledger.isdisjoint(card_ids):
+            _write_ledger(col, ledger - set(card_ids))
+
+
+def read_ledger(col: Collection) -> set[int]:
+    """Cards the add-on suspended. A malformed ledger reads as empty rather than trusted."""
+    raw = col.get_config(LEDGER_KEY, default="")
+    if not isinstance(raw, str):
+        return set()
+    try:
+        return decode_ids(raw)
+    except ValueError:
+        return set()
+
+
+def _write_ledger(col: Collection, ledger: set[int]) -> None:
+    # Undoable, so it rolls back with the change that wrote it.
+    col.set_config(LEDGER_KEY, encode_ids(ledger), undoable=True)
+
+
+# Anki sends the collection config on every sync and asks add-ons to keep it to
+# a few kilobytes. Card ids are millisecond times, mostly in runs a deck's import
+# made, so the ledger is kept as runs: each is "gap+length" in base 36, where the
+# gap is from the end of the run before. 12,000 ids in runs fit in a few dozen
+# characters; scattered ones cost about 9 characters each.
+_RUN_SEPARATOR: Final = ","
+_LENGTH_MARK: Final = "+"
+
+
+def encode_ids(ids: Iterable[int]) -> str:
+    """Card ids as text: sorted runs of consecutive ids, at most MAX_LEDGER of them."""
+    ordered = sorted({each for each in ids if _is_int(each) and each > 0})[:MAX_LEDGER]
+    runs: list[str] = []
+    previous_end = 0
+    index = 0
+    while index < len(ordered):
+        start = ordered[index]
+        length = 1
+        while index + length < len(ordered) and ordered[index + length] == start + length:
+            length += 1
+        gap = _base36(start - previous_end)
+        runs.append(gap if length == 1 else f"{gap}{_LENGTH_MARK}{_base36(length)}")
+        previous_end = start + length - 1
+        index += length
+    return _RUN_SEPARATOR.join(runs)
+
+
+def decode_ids(text: str) -> set[int]:
+    """The ids `encode_ids` wrote. Raises ValueError for text it didn't write."""
+    ids: set[int] = set()
+    if text == "":
+        return ids
+    previous_end = 0
+    for run in text.split(_RUN_SEPARATOR):
+        gap_text, mark, length_text = run.partition(_LENGTH_MARK)
+        gap = int(gap_text, 36)
+        length = int(length_text, 36) if mark else 1
+        if gap <= 0 or length <= 0 or len(ids) + length > MAX_LEDGER:
+            raise ValueError("not a card ledger")
+        start = previous_end + gap
+        ids.update(range(start, start + length))
+        previous_end = start + length - 1
+    return ids
+
+
+def _base36(value: int) -> str:
+    digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    if value <= 0:
+        raise ValueError("ids must increase")
+    text = ""
+    while value:
+        value, digit = divmod(value, 36)
+        text = digits[digit] + text
+    return text
 
 
 def _is_int(value: object) -> bool:

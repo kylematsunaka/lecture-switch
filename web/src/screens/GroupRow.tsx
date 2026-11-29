@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import type { Api } from '../api'
 import { LoadError, Message, SkeletonRows } from '../controls'
-import { tagPath } from '../format'
+import { tagLeaf, tagPath } from '../format'
 import { Icon } from '../Icon'
 import { deckPath } from '../labels'
 import type { MenuPoint } from '../Menu'
@@ -62,6 +62,50 @@ export function groupStatus(group: CardGroup): { label: string; tone: string } |
   if (off > 0) return { label: `${off} off`, tone: 'suspended' }
   return null
 }
+
+/** A span of days as a student reads it: "12 d", "4 mo", "1.5 yr". */
+export function daysLabel(days: number): string {
+  if (days < 60) return `${days} d`
+  if (days < 730) return `${Math.round(days / 30)} mo`
+  return `${(days / 365).toFixed(1)} yr`
+}
+
+/** When the row's cards come up next: off, due now, learning, new, or in how long. */
+export function nextLabel(group: CardGroup): string {
+  const total = group.cardIds.length
+  const off = group.states.suspended ?? 0
+  if (off === total) return 'Off'
+  const partly = off > 0 ? ` · ${off} off` : ''
+  if (group.due > 0) return `${group.due} due${partly}`
+  if ((group.states.learning ?? 0) > 0) return `Learning${partly}`
+  if (group.nextIn !== null) {
+    const when =
+      group.nextIn === 0
+        ? 'Today'
+        : group.nextIn === 1
+          ? 'Tomorrow'
+          : `In ${daysLabel(group.nextIn)}`
+    return `${when}${partly}`
+  }
+  if ((group.states.new ?? 0) > 0) return `New${partly}`
+  if ((group.states.buried ?? 0) > 0) return `Buried${partly}`
+  return 'Not scheduled'
+}
+
+/** How the row's cards have gone: their interval, and how often they were missed or seen. */
+export function historyLabel(group: CardGroup): string {
+  if (group.reviews === 0) return 'Not studied yet'
+  const parts: string[] = []
+  if (group.interval > 0) parts.push(`every ${daysLabel(group.interval)}`)
+  parts.push(
+    group.lapses > 0
+      ? `missed ${group.lapses}×`
+      : `${group.reviews} ${plural(group.reviews, 'review', 'reviews')}`,
+  )
+  return parts.join(' · ')
+}
+
+const MAX_ROW_TAGS = 2
 
 /** What the opened row is, in a sentence: its sides and how many cards it makes. */
 export function shapeLabel(shape: GroupShape, cards: number): string {
@@ -262,11 +306,38 @@ export function GroupRow({
           )}
           <span className="ls-card-text">
             <span className="ls-card-question">{groupTitle(group)}</span>
-            <span className="ls-row-meta">{groupKindLabel(group)}</span>
+            {/* Opened, the sides show in full below, so the preview steps aside. */}
+            {!open && group.answer !== '' && group.question !== '' && (
+              <span className="ls-card-preview">{group.answer}</span>
+            )}
           </span>
-          {status !== null && (
-            <span className={`ls-chip ls-chip-${status.tone}`}>{status.label}</span>
-          )}
+          <span className="ls-card-col ls-card-kind">
+            <span>{groupKindLabel(group)}</span>
+          </span>
+          <span className="ls-card-col ls-card-when">
+            <span className={`ls-card-next${status !== null ? ` ls-next-${status.tone}` : ''}`}>
+              {nextLabel(group)}
+            </span>
+            <span className="ls-card-sub">{historyLabel(group)}</span>
+          </span>
+          <span className="ls-card-col ls-card-tags">
+            {group.tags.length === 0 ? (
+              <span className="ls-card-sub">No tags</span>
+            ) : (
+              <>
+                <span className="ls-card-tag-line">
+                  {group.tags.slice(0, MAX_ROW_TAGS).map((tag) => (
+                    <span key={tag} className="ls-card-tag" title={tagPath(tag)}>
+                      {tagLeaf(tag)}
+                    </span>
+                  ))}
+                </span>
+                {group.tags.length > MAX_ROW_TAGS && (
+                  <span className="ls-card-sub">+{group.tags.length - MAX_ROW_TAGS} more</span>
+                )}
+              </>
+            )}
+          </span>
         </button>
         {onMenu !== undefined && (
           <button

@@ -111,6 +111,16 @@ class PackStore:
             raise CurriculumError(f'"{key}" is not a pack key')
         self._path(key).unlink(missing_ok=True)
 
+    def remove_all(self) -> int:
+        """Delete every pack file, readable or not. Returns how many went."""
+        if not self.folder.is_dir():
+            return 0
+        removed = 0
+        for path in self.folder.glob("*.json"):
+            path.unlink(missing_ok=True)
+            removed += 1
+        return removed
+
     def load_all(self) -> tuple[Pack, ...]:
         """Every readable pack, by module key. A file that no longer validates is skipped."""
         if not self.folder.is_dir():
@@ -215,15 +225,13 @@ def switch_sessions(
     changed = 0
     if on:
         for each in chosen:
-            changed += switching.turn_on(
-                col, record, _record_key(pack, each.session), each.card_ids
-            )
+            changed += switching.turn_on(col, record, record_key(pack, each.session), each.card_ids)
     else:
         switching_off = frozenset().union(*(each.card_ids for each in chosen))
         shared = _held_on_by_others(col, resolved, chosen_ids, switching_off)
         for each in chosen:
             changed += switching.turn_off(
-                col, record, _record_key(pack, each.session), each.card_ids - shared
+                col, record, record_key(pack, each.session), each.card_ids - shared
             )
     col.set_config(SESSIONS_OFF_KEY, record, undoable=True)
     return col.merge_undo_entries(position), changed
@@ -290,5 +298,5 @@ def _held_on_by_others(
     return frozenset(held)
 
 
-def _record_key(pack: Pack, session: Session) -> str:
+def record_key(pack: Pack, session: Session) -> str:
     return f"{pack.module.key}/{session.id}"

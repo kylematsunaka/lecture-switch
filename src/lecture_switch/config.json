@@ -1,3 +1,4 @@
 {
-  "replace_home": true
+  "replace_home": true,
+  "auto_update": true
 }

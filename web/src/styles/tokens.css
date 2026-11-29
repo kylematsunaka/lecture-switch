@@ -1,86 +1,88 @@
 /*
- * Lecture Switch tokens. Type, radii and motion are Smooth Brain's (IBM Plex
- * Sans + Mono, 12px cards, 10px buttons, 8px inputs, 150-200ms ease-out).
- * The light palette is Lecture Switch's own "ink on colour": gray ground,
- * blue buttons, one amber call to action, ink text on all of them.
+ * Lecture Switch tokens (2026-11-29, "hard lines").
+ *
+ * One hue and ink. Neutrals carry the screen: a white panel on a light gray
+ * ground, hairlines between rows, a darker line around anything you can type
+ * in or press. One muted blue marks what is on, chosen or the main action,
+ * with white text on it (7:1). Red is only for reverting the add-on and
+ * deleting. No amber, no green: a success message is ink with a check mark.
+ *
+ * Type is IBM Plex Sans + Mono. Corners are small (4-6px) and nothing floats
+ * on a shadow except menus and dialogs, which sit above the page.
  *
  * Dark mode follows Anki's own night mode (the `night-mode` class Anki puts on
  * <html>), not the system setting, so it matches the rest of the window.
- * Components reference the semantic aliases only, never the raw ramps.
+ * Components reference the semantic aliases only.
  */
 
 :root {
-  --sand-400: #c5bfb5;
-  --sand-300: #d3cec7;
-  --sand-200: #e4e1dc;
-  --sand-100: #efedea;
-  --sand-50: #f7f6f4;
-
-  --ink-800: #1a1a1a;
-  --ink-600: #444444;
-  --ink-500: #666666;
   --white: #ffffff;
 
-  --primary-700: #334a63;
-  --primary-600: #3f5c7c;
-  --primary-500: #4e7196;
-  --primary-300: #9dbad3;
-  --primary-200: #c6d8e7;
-  --primary-50: #f2f6fa;
-
-  --accent-600: #95522c;
-
-  --color-success: #44724f;
-  --color-danger: #a8443a;
-  --color-success-tint: #e7efe8;
-  --color-danger-tint: #f6e5e2;
-  --color-warning-tint: #f6eedd;
-  --color-warning: #97701d;
-
-  /* Soft panels on a gray ground: no outlines, depth from light shadows.
-     A muted blue is a button, amber is the one thing to do next, ink is every label. */
   --color-bg: #d4d8db;
-  --color-on-bg: #0e1215;
-  --color-surface: #eceff0;
-  --color-surface-raised: #f7f8f9;
-  --color-surface-sunken: #dfe3e5;
-  --color-text: #0e1215;
-  --color-text-body: #1b2126;
-  --color-text-secondary: #474e54;
-  --color-border: #c3c9cc;
-  --color-border-subtle: #d3d8da;
-  --color-primary: #62879a;
-  --color-primary-hover: #7196a8;
-  --color-primary-tint: #d3dee3;
-  --color-switch-off: #b4bcc0;
-  --color-switch-mixed: #9bb1bc;
-  --shadow-panel: 0 1px 2px rgb(14 18 21 / 0.1), 0 10px 28px rgb(14 18 21 / 0.16);
-  --shadow-raised: 0 1px 2px rgb(14 18 21 / 0.16);
-  --shadow-inset: inset 0 1px 2px rgb(14 18 21 / 0.2);
-  --color-on-primary: #0e1215;
-  --color-accent: #e6ad4d;
-  --color-accent-hover: #ecba66;
-  --color-focus-ring: #0e1215;
-  --color-skeleton: #c2c8cb;
-  --color-shadow: 61 56 48;
+  --color-on-bg: #121619;
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-surface-sunken: #f1f3f4;
+  --color-stripe: #f6f7f8;
+  --color-text: #121619;
+  --color-text-body: #1d2327;
+  --color-text-secondary: #4a5359;
+  --color-text-quiet: #8a9398;
+  --color-border: #c4cacd;
+  --color-border-subtle: #e2e6e8;
+  --color-border-strong: #7f898f;
+  --color-primary: #2d5a73;
+  --color-primary-hover: #234a5f;
+  --color-on-primary: #ffffff;
+  --color-primary-tint: #dde8ee;
+  --color-accent: var(--color-primary);
+  --color-accent-hover: var(--color-primary-hover);
+  --color-switch-off: #bcc3c7;
+  --color-switch-mixed: #87a3b3;
+  --color-focus-ring: #2d5a73;
+  --color-skeleton: #e2e6e8;
+  --color-shadow: 18 22 25;
+  --shadow-panel: none;
+  --shadow-raised: none;
+  --shadow-inset: none;
+  --shadow-float: 0 6px 24px rgb(18 22 25 / 0.18), 0 1px 3px rgb(18 22 25 / 0.12);
+
+  --color-danger: #a3362b;
+  --color-danger-hover: #8a2c23;
+  --color-danger-tint: #f6e3e0;
+  --color-success: var(--color-text);
+  --color-success-tint: var(--color-surface-sunken);
+  --color-warning: var(--color-text);
+  --color-warning-tint: var(--color-surface-sunken);
 
   --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', 'Courier New', monospace;
 
-  --t-xl: 34px;
-  --t-h1: 21px;
-  --t-h2: 17px;
-  --t-body: 15px;
+  --t-xl: 28px;
+  --t-h1: 18px;
+  --t-h2: 15px;
+  --t-body: 14px;
   --t-small: 13px;
   --t-micro: 12px;
 
-  --radius-card: 12px;
-  --radius-input: 8px;
-  --radius-button: 10px;
+  --radius-card: 6px;
+  --radius-input: 4px;
+  --radius-button: 4px;
   --radius-pill: 999px;
 
+  /* Rows on a pointer screen are Finder-dense; a touch screen gets 44px targets. */
+  --row-height: 30px;
+  --control-height: 32px;
+
   --ease-out: cubic-bezier(0.2, 0, 0.2, 1);
-  --dur-micro: 160ms;
+  --dur-micro: 120ms;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --row-height: 44px;
+    --control-height: 44px;
+  }
 }
 
 /* The background is the student's choice (Settings > Appearance). */
@@ -100,34 +102,30 @@ html[data-ls-background='graphite'] {
 html.night-mode,
 html.night-mode[data-ls-background] {
   color-scheme: dark;
-  --color-on-bg: #ece8e0;
-  --color-bg: #1c1b18;
-  --color-surface: #26241f;
-  --color-surface-sunken: #201f1b;
-  --color-text: #ece8e0;
-  --color-text-body: #d6d1c7;
-  --color-text-secondary: #b5b0a5;
-  --color-border: #3a372f;
-  --color-border-subtle: #302e28;
-  --color-primary: var(--primary-300);
-  --color-primary-hover: var(--primary-200);
-  --color-primary-tint: #26313c;
-  --color-on-primary: #1c1b18;
-  --color-accent: #e6ad4d;
-  --color-accent-hover: #ecba66;
-  --color-surface-raised: #2e2c26;
-  --color-switch-off: #4a463c;
-  --color-switch-mixed: #5d7486;
-  --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-inset: inset 0 1px 2px rgb(0 0 0 / 0.5);
-  --color-focus-ring: #f4f1e8;
-  --color-skeleton: #302e28;
-  --color-success: #8fb79a;
-  --color-success-tint: #24302a;
-  --color-danger: #dd9089;
-  --color-danger-tint: #332321;
-  --color-warning: #d4b264;
-  --color-warning-tint: #322c1e;
+  --color-bg: #141617;
+  --color-on-bg: #eceff0;
+  --color-surface: #1e2123;
+  --color-surface-raised: #24282a;
+  --color-surface-sunken: #191c1d;
+  --color-stripe: #222628;
+  --color-text: #eef0f1;
+  --color-text-body: #dadfe1;
+  --color-text-secondary: #aab2b7;
+  --color-text-quiet: #6f787d;
+  --color-border: #3b4246;
+  --color-border-subtle: #2c3134;
+  --color-border-strong: #7c868c;
+  --color-primary: #8fb6cb;
+  --color-primary-hover: #a8c7d8;
+  --color-on-primary: #0e1416;
+  --color-primary-tint: #263740;
+  --color-switch-off: #4a5156;
+  --color-switch-mixed: #4f6b7b;
+  --color-focus-ring: #a8c7d8;
+  --color-skeleton: #2c3134;
   --color-shadow: 0 0 0;
+  --shadow-float: 0 6px 24px rgb(0 0 0 / 0.5);
+  --color-danger: #e58b80;
+  --color-danger-hover: #eea198;
+  --color-danger-tint: #3a2522;
 }

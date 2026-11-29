@@ -24,12 +24,14 @@ import type {
   Pace,
   PackData,
   PictureInput,
+  RevertCounts,
   SearchAction,
   SearchActionResult,
   SearchScope,
   SwitchResult,
   TagEdit,
   TagTreeData,
+  UpdateStatus,
 } from './types'
 
 /** What to search for and where: a deck, a tag, or a scope, each optional. */
@@ -116,6 +118,16 @@ export interface Api {
   importDeck: () => Promise<unknown>
   openAnkiAdd: () => Promise<unknown>
   setClassicHome: (classic: boolean) => Promise<unknown>
+  /** What Revert would take back. Reads the whole collection, so it can take a moment. */
+  revertPreview: () => Promise<RevertCounts>
+  /** Take back what Lecture Switch did to the collection and delete its packs and settings. */
+  revertAll: () => Promise<RevertCounts>
+  /** After the screen has cleared its own storage: show Anki's deck list, and remove the add-on. */
+  finishRevert: (removeAddon: boolean) => Promise<unknown>
+  updateStatus: () => Promise<UpdateStatus>
+  setAutoUpdate: (on: boolean) => Promise<UpdateStatus>
+  /** Read the release feed now; answers once it has, with a download done if there was one. */
+  checkUpdate: () => Promise<UpdateStatus>
 }
 
 export function createApi(bridge: Bridge): Api {
@@ -167,5 +179,11 @@ export function createApi(bridge: Bridge): Api {
     importDeck: () => bridge.call('importDeck'),
     openAnkiAdd: () => bridge.call('openAnkiAdd'),
     setClassicHome: (classic) => bridge.call('setClassicHome', { classic }),
+    revertPreview: () => bridge.call('revertPreview'),
+    revertAll: () => bridge.call('revertAll'),
+    finishRevert: (removeAddon) => bridge.call('finishRevert', { removeAddon }),
+    updateStatus: () => bridge.call('updateStatus'),
+    setAutoUpdate: (on) => bridge.call('setAutoUpdate', { on }),
+    checkUpdate: () => bridge.call('checkUpdate'),
   }
 }

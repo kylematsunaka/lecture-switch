@@ -3,7 +3,9 @@
 Only stable add-on hooks are used, never patches to Anki's internals:
 - webview_will_set_content swaps the deck list's page for the app's bundle;
 - webview_did_receive_js_message answers the app's messages;
-- state_did_change gives the bottom bar back when the student leaves home.
+- state_did_change gives the bottom bar back when the student leaves home;
+- profile_did_open and profile_will_close check for an update and install a
+  downloaded one (autoupdate).
 
 SWE-061 deviation (R15): this module is GUI glue that only runs inside Anki's Qt
 app, so it is verified by running Anki (README, "Try it in Anki"). Every
@@ -30,6 +32,7 @@ from aqt.utils import getFile, tooltip
 from aqt.webview import WebContent
 
 from . import bridge
+from .autoupdate import Updater
 
 ADDON_FOLDER = Path(__file__).resolve().parent
 WEB_DIR = ADDON_FOLDER / "web"
@@ -51,6 +54,8 @@ def register() -> None:
     gui_hooks.webview_will_set_content.append(home.on_will_set_content)
     gui_hooks.webview_did_receive_js_message.append(home.on_js_message)
     gui_hooks.state_did_change.append(home.on_state_did_change)
+    gui_hooks.profile_did_open.append(home.updater.on_profile_open)
+    gui_hooks.profile_will_close.append(home.updater.install_pending)
     home.add_tools_menu()
 
 
@@ -62,6 +67,7 @@ class HomeScreen:
         self.bottom_bar_hidden = False
         self.warned_missing_bundle = False
         self.toggle_action: QAction | None = None
+        self.updater = Updater(addon_name)
 
     # Settings
 
@@ -79,7 +85,9 @@ class HomeScreen:
             mw.deckBrowser.refresh()
 
     def takes_over_home(self) -> bool:
-        if not self.replace_home():
+        # Once an update has replaced the files, the new screen would talk to
+        # this session's old Python, so Anki's own list shows until a restart.
+        if not self.replace_home() or self.updater.files_replaced:
             return False
         ready = (WEB_DIR / APP_JS).is_file() and (WEB_DIR / APP_CSS).is_file()
         if not ready and not self.warned_missing_bundle:
@@ -134,6 +142,8 @@ class HomeScreen:
         if request.type in bridge.OP_TYPES:
             self.start_op(request)
             return True, {"ok": True, "pending": True}
+        if request.type in bridge.APP_TYPES:
+            return True, self.run_app(request)
         return True, self.run_action(request)
 
     # Message kinds
@@ -196,11 +206,56 @@ class HomeScreen:
                 traceback.print_exception(error)
             self.reply(request.id, bridge.failure(error))
 
+        def on_success(_changes: OpChanges) -> None:
+            if request.type == "revertAll":
+                self.after_revert()
+            self.reply(request.id, bridge.success(payload))
+
         # Initiated by the deck browser, so Anki doesn't redraw this page under
         # the student; the screen refreshes its own data from the reply.
-        CollectionOp(parent=mw, op=op).success(
-            lambda _changes: self.reply(request.id, bridge.success(payload))
-        ).failure(on_failure).run_in_background(initiator=mw.deckBrowser)
+        CollectionOp(parent=mw, op=op).success(on_success).failure(on_failure).run_in_background(
+            initiator=mw.deckBrowser
+        )
+
+    def run_app(self, request: bridge.Request) -> dict[str, Any]:
+        """Messages about the add-on itself: its version, updates, and finishing a revert."""
+        try:
+            if request.type == "updateStatus":
+                return bridge.success(self.updater.status())
+            if request.type == "setAutoUpdate":
+                return bridge.success(self.updater.set_auto(bridge.bool_arg(request.args, "on")))
+            if request.type == "finishRevert":
+                remove = bridge.bool_arg(request.args, "removeAddon", default=False)
+                mw.progress.single_shot(0, lambda: self.finish_revert(remove))
+                return bridge.success({})
+        except bridge.EXPECTED_ERRORS as error:
+            return bridge.failure(error)
+        # checkUpdate: answered when the feed has been read.
+        self.updater.check(lambda status: self.reply(request.id, bridge.success(status)))
+        return {"ok": True, "pending": True}
+
+    def after_revert(self) -> None:
+        """The collection is reverted: drop the add-on's own settings and downloads.
+
+        Anki's own deck list comes back; Tools > Lecture Switch home turns this on again.
+        """
+        self.updater.forget()
+        mw.addonManager.writeConfig(self.addon_name, {REPLACE_HOME: False})
+        if self.toggle_action is not None:
+            self.toggle_action.blockSignals(True)
+            self.toggle_action.setChecked(False)
+            self.toggle_action.blockSignals(False)
+
+    def finish_revert(self, remove_addon: bool) -> None:
+        """After the screen has cleared its own storage: show Anki's list, and remove the add-on."""
+        if remove_addon:
+            if Path(mw.addonManager.addonsFolder(self.addon_name)).is_symlink():
+                tooltip("This is a development copy, so it stays. Everything else is reverted.")
+            else:
+                mw.addonManager.deleteAddon(self.addon_name)
+                tooltip("Lecture Switch is reverted and removed. Restart Anki to finish.", 8000)
+        if mw.state == "deckBrowser":
+            mw.deckBrowser.refresh()
 
     def run_action(self, request: bridge.Request) -> dict[str, Any]:
         try:

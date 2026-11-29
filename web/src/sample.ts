@@ -23,6 +23,7 @@ import type {
   PackData,
   ProblemReason,
   TagEntry,
+  UpdateStatus,
 } from './types'
 
 /** A deck as written in the sample: its own cards and what's due in it alone. */
@@ -411,6 +412,7 @@ function group(
     copies?: number
     states: Partial<Record<CardState, number>>
     occlusion?: boolean
+    tags?: string[]
   },
 ): CardGroup {
   const cards = shape.cards ?? shape.noteIds
@@ -425,9 +427,23 @@ function group(
     image: null,
     copies: shape.copies ?? 1,
     occlusion: shape.occlusion ?? false,
+    // Made-up history, fixed by the id so the preview looks the same each time.
+    tags: shape.tags ?? sampleTags(deck),
+    nextIn: (shape.states.learning ?? 0) > 0 ? 0 : (shape.states.review ?? 0) > 0 ? id % 9 : null,
+    interval: (shape.states.review ?? 0) > 0 ? 3 + id * 4 : 0,
+    lapses: (shape.states.review ?? 0) > 0 ? id % 4 : 0,
+    reviews: (shape.states.review ?? 0) * (2 + (id % 5)),
     states: shape.states,
     due: (shape.states.review ?? 0) + (shape.states.learning ?? 0),
   }
+}
+
+/** A tag or two from the deck's name, the way a shared deck tags its cards. */
+function sampleTags(deck: string): string[] {
+  const parts = deck.split('::')
+  const leaf = (parts.at(-1) ?? deck).replace(/[^\w]+/g, '_').replace(/^_|_$/g, '')
+  const course = (parts[0] ?? deck).split(' ')[0] ?? deck
+  return parts.length > 1 ? [`${course}::${leaf}`] : [leaf]
 }
 
 /** Each deck with its subdecks' counts added in, as Python sends them. */
@@ -468,6 +484,17 @@ const pause = <T>(value: T): Promise<T> =>
 
 export function createSampleApi(data: SampleData = sampleData()): Api {
   let nextNote = 1000
+  const updates: UpdateStatus = {
+    version: '0.2.0',
+    auto: true,
+    blocked: null,
+    checking: false,
+    checkedAt: null,
+    latest: null,
+    pending: null,
+    error: null,
+    restart: false,
+  }
   // The last change that can be taken back, the way Anki keeps one undo list.
   let undoStep: { label: string; restore: () => void } | null = null
   /** Remember how everything stands, so the change about to be made can be undone. */
@@ -1077,5 +1104,18 @@ export function createSampleApi(data: SampleData = sampleData()): Api {
     importDeck: () => pause({}),
     openAnkiAdd: () => pause({}),
     setClassicHome: () => pause({}),
+    revertPreview: () => pause({ cards: 214, notes: 9, presets: 1, records: 4, packs: 1 }),
+    revertAll: () => pause({ cards: 214, notes: 9, presets: 1, records: 4, packs: 1 }),
+    finishRevert: () => pause({}),
+    updateStatus: () => pause({ ...updates }),
+    setAutoUpdate: (on) => {
+      updates.auto = on
+      return pause({ ...updates })
+    },
+    checkUpdate: () => {
+      updates.checkedAt = Math.floor(Date.now() / 1000)
+      updates.latest = updates.version
+      return new Promise((resolve) => setTimeout(() => resolve({ ...updates }), 900))
+    },
   }
 }

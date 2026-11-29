@@ -13,12 +13,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
-from anki.cards import CardId
 from anki.collection import Collection, OpChanges
 from anki.consts import QUEUE_TYPE_SUSPENDED
 from anki.decks import DeckId
 from anki.decks_pb2 import DeckTreeNode
 
+from . import switching
 from .home import DEFAULT_DECK_ID
 
 # Collection config: {deck id as text: [ids of cards suspended before it went off]}.
@@ -181,19 +181,18 @@ def read_off_record(col: Collection) -> dict[str, list[int]]:
 
 
 def _turn_on(col: Collection, deck_ids: Sequence[int], record: dict[str, list[int]]) -> int:
-    to_unsuspend: list[CardId] = []
+    to_unsuspend: list[int] = []
     for deck_id in deck_ids:
         kept = set(record.pop(str(deck_id), []))
         to_unsuspend.extend(
-            CardId(card) for card in _cards(col, deck_id, suspended=True) if card not in kept
+            card for card in _cards(col, deck_id, suspended=True) if card not in kept
         )
-    if to_unsuspend:
-        col.sched.unsuspend_cards(to_unsuspend)
+    switching.unsuspend(col, to_unsuspend)
     return len(to_unsuspend)
 
 
 def _turn_off(col: Collection, deck_ids: Sequence[int], record: dict[str, list[int]]) -> int:
-    to_suspend: list[CardId] = []
+    to_suspend: list[int] = []
     for deck_id in deck_ids:
         active = _cards(col, deck_id, suspended=False)
         # Only a deck that is on gets a list. One that's already all suspended
@@ -201,10 +200,14 @@ def _turn_off(col: Collection, deck_ids: Sequence[int], record: dict[str, list[i
         # later still brings its cards back.
         if active and str(deck_id) not in record:
             record[str(deck_id)] = _cards(col, deck_id, suspended=True)[:MAX_KEPT_PER_DECK]
-        to_suspend.extend(CardId(card) for card in active)
-    if to_suspend:
-        col.sched.suspend_cards(to_suspend)
+        to_suspend.extend(active)
+    switching.suspend(col, to_suspend)
     return len(to_suspend)
+
+
+def suspended_cards(col: Collection, deck_id: int) -> list[int]:
+    """Suspended cards whose home deck is `deck_id`, subdecks not included."""
+    return _cards(col, deck_id, suspended=True)
 
 
 def _cards(col: Collection, deck_id: int, *, suspended: bool) -> list[int]:

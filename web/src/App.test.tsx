@@ -63,8 +63,11 @@ describe('App', () => {
         limit: 50,
       }),
     )
+    // The folders above it lead back; the open folder is the heading beside them.
     const trail = await screen.findByRole('navigation', { name: 'Folders' })
-    expect(within(trail).getByText('MSK Week 1')).toBeInTheDocument()
+    expect(within(trail).getByRole('button', { name: 'All decks' })).toBeInTheDocument()
+    const headings = screen.getAllByRole('heading', { level: 2, name: 'MSK Week 1' })
+    expect(headings[0]).toHaveClass('ls-open-title')
   })
 
   test('broken cards are turned off on opening, and the notice leads to them', async () => {

@@ -40,6 +40,11 @@ over all of it.
 - No AI model maps cards to lessons or lessons to weeks (USU's rule on outside
   models). Rule-based matching that runs as code is fine.
 - CSS stays under `.ls-app`; it shares Anki's page.
+- Settings > Revert can take back everything the add-on did, so: cards are
+  suspended and unsuspended only through `switching.suspend`/`unsuspend` (they
+  keep the ledger Revert reads); every collection config key the add-on writes
+  is in `revert.CONFIG_KEYS`; every tag it adds sits under `LectureSwitch::`;
+  anything else it changes (like presets in `pace.py`) records what was there.
 
 ## Screens
 
@@ -79,5 +84,11 @@ inside its container, so measure the box around the thing being laid out.
   and through the bridge on a copy of a collection.
 - Usage counts (`web/src/usage.ts`) stay on the student's computer; Settings
   shows them so unused features can be moved or removed.
+- Releases: bump `updates.VERSION` and `pyproject.toml`'s version, `npm run
+  build` in `web/`, then `uv run python scripts/package_addon.py --notes "…"`.
+  It prints the `gh release create` command; publishing makes the release
+  public, so ask Kyle each time. Installed copies read the feed
+  (`updates.RELEASE_FEED`) once a day and install a newer version when Anki
+  closes; the symlinked development copy never updates itself.
 - The plan and its "As built" record:
   `/Users/kylematsunaka/test/plans/2026-11-10-med-curriculum-addon.md`.

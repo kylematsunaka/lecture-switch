@@ -17,6 +17,7 @@ const BACKGROUND_CHOICES: readonly Choice<Background>[] = [
 import type { DeckEntry, DecksData, Pace, PackData } from '../types'
 import { clearUsage, readUsage, USAGE_NAMES, type UsageEvent } from '../usage'
 import { errorMessage, useLoad } from '../useLoad'
+import { RevertSection, UpdatesSection } from './AddonSettings'
 import { ShortcutList } from './CardActions'
 
 /** Everything a student rarely changes, out of the way of studying. */
@@ -138,6 +139,7 @@ export function SettingsView({
             <p className="ls-hint">Sorts USU decks by week and lab, from curriculum packs.</p>
           )}
         </section>
+        <UpdatesSection api={api} />
       </div>
       <Usage />
       <details className="ls-disclosure">
@@ -152,6 +154,7 @@ export function SettingsView({
           </button>
         </div>
       </details>
+      <RevertSection api={api} />
     </>
   )
 }

@@ -508,7 +508,8 @@ export function DecksTab({
             <span className="ls-tree-num">New</span>
             <span className="ls-tree-num">Learning</span>
             <span className="ls-tree-num">Due</span>
-            <span className="ls-tree-state">On or off</span>
+            <span className="ls-tree-gap" />
+            <span className="ls-tree-state">On</span>
           </div>
 
           <ul
@@ -644,20 +645,18 @@ function Title({ node, loose }: { node: DeckNode; loose: boolean }) {
 }
 
 function Numbers({ node }: { node: DeckNode }) {
+  const cell = (label: string, value: number) => (
+    // A zero is drawn quieter, so the counts that need doing stand out down the column.
+    <span className={`ls-tree-num ls-num${value === 0 ? ' ls-zero' : ''}`}>
+      <span className="ls-tree-lab">{label} </span>
+      {formatCount(value)}
+    </span>
+  )
   return (
     <span className="ls-tree-nums">
-      <span className="ls-tree-num ls-num">
-        <span className="ls-tree-lab">New </span>
-        {formatCount(node.new)}
-      </span>
-      <span className="ls-tree-num ls-num">
-        <span className="ls-tree-lab">Learning </span>
-        {formatCount(node.learning)}
-      </span>
-      <span className="ls-tree-num ls-num">
-        <span className="ls-tree-lab">Due </span>
-        {formatCount(node.review)}
-      </span>
+      {cell('New', node.new)}
+      {cell('Learning', node.learning)}
+      {cell('Due', node.review)}
     </span>
   )
 }
@@ -710,7 +709,7 @@ function TreeRow({
   return (
     <li
       className={`ls-tree-row${kind === 'folder' ? ' ls-tree-folder' : ''}${state === 'off' && kind !== 'plain' ? ' ls-off' : ''}${columnStart ? ' ls-tree-colbreak' : ''}`}
-      style={{ paddingLeft: 8 + row.depth * 28 }}
+      style={{ paddingLeft: 4 + row.depth * 20 }}
       data-depth={Math.min(row.depth, 3)}
       onContextMenu={(event) => {
         if (kind === 'plain') return

@@ -277,3 +277,27 @@ export function browserStore(): PrefsStore | null {
     return null
   }
 }
+
+/**
+ * Forget everything the screen stored on this computer: prefs, usage counts,
+ * tips seen. Settings > Revert calls it; every key starts with the app's prefix.
+ */
+export function clearAllStored(store: Storage | null = browserLocalStorage()): void {
+  if (store === null) return
+  try {
+    const keys = Array.from({ length: store.length }, (_, index) => store.key(index))
+    for (const key of keys) {
+      if (key !== null && key.startsWith('lecture-switch:')) store.removeItem(key)
+    }
+  } catch {
+    // Storage the browser refuses can't hold anything to clear.
+  }
+}
+
+function browserLocalStorage(): Storage | null {
+  try {
+    return window.localStorage
+  } catch {
+    return null
+  }
+}

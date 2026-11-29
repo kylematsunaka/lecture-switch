@@ -377,7 +377,7 @@ describe('an opened row', () => {
     await user.click(screen.getByRole('button', { name: 'Turn off Trapezius' }))
     expect(api.setSuspended).toHaveBeenCalledWith([10_000], true)
     expect(await screen.findByRole('button', { name: 'Turn on Trapezius' })).toBeInTheDocument()
-    expect(within(row).getByText('1 off')).toBeInTheDocument()
+    expect(within(row).getByText(/· 1 off$/)).toBeInTheDocument()
   })
 
   test('tags can be added and removed', async () => {
