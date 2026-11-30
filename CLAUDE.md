@@ -58,7 +58,10 @@ inside its container, so measure the box around the thing being laid out.
 1. Checks pass: `uv run ruff check`, `uv run ruff format --check`, `uv run mypy`,
    `uv run pytest`; in `web/`, `npm run check`.
 2. `npm run build` in `web/` (Anki serves `src/lecture_switch/web/`).
-3. Commit on `main` without asking. There is no remote, so nothing is pushed.
+3. Commit on `main` without asking. `origin` is the public repo
+   github.com/kylematsunaka/lecture-switch: push only with Kyle's yes (a
+   release counts). Commits use GitHub's no-reply address, set in this repo's
+   git config; never commit or push under a personal email.
 4. If Anki is open on the "Lecture Switch Test" profile, restart it (quit
    cleanly, then `open -a Anki --args -p "Lecture Switch Test"`). Never touch a
    collection Anki has open, and never restart Anki on Kyle's own profile.
