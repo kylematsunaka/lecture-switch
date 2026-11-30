@@ -22,6 +22,7 @@ export const USAGE_NAMES = {
   delete: 'Deleted cards',
   'card-beside': 'Opened a card beside the list',
   'deck-tiles': 'Showed Decks as tiles',
+  'tiles-open': 'Opened a folder in the tiles',
 } as const
 
 export type UsageEvent = keyof typeof USAGE_NAMES

@@ -171,6 +171,8 @@ export function App({ api, store }: { api: Api; store: PrefsStore | null }) {
             api={api}
             view={prefs.deckView}
             onViewChange={(deckView) => updatePrefs({ deckView })}
+            folderId={prefs.folderId}
+            onFolderChange={(folderId) => updatePrefs({ folderId })}
             onSeeCards={seeCards}
             onAddCard={() => openTab('add')}
           />

@@ -81,11 +81,15 @@ export const SHORTCUTS: readonly { keys: string; does: string }[] = [
   { keys: 'Esc', does: 'Clear the selection' },
 ]
 
-/** The keys that work on the Cards tab, as a two-column list. */
-export function ShortcutList() {
+/** Keys and what they do, as a two-column list; the Cards tab's unless told otherwise. */
+export function ShortcutList({
+  keys = SHORTCUTS,
+}: {
+  keys?: readonly { keys: string; does: string }[]
+}) {
   return (
     <dl className="ls-shortcut-list">
-      {SHORTCUTS.map((each) => (
+      {keys.map((each) => (
         <div key={each.keys}>
           <dt>
             <kbd>{each.keys}</kbd>

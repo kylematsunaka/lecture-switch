@@ -1,14 +1,25 @@
-import { useCallback, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { Api } from '../api'
 import { LoadError, Segmented, SkeletonRows, type Choice } from '../controls'
-import { breakable, formatCount } from '../format'
+import { formatCount } from '../format'
 import { Icon } from '../Icon'
 import { Menu, type MenuItem, type MenuPoint } from '../Menu'
 import type { DeckView } from '../storage'
-import { buildTree, isFolder, pathTo, subtree, type DeckNode, type DeckTree } from '../tree'
+import { buildTree, isFolder, pathTo, type DeckNode, type DeckTree } from '../tree'
 import type { HomeData } from '../types'
 import { track } from '../usage'
 import { errorMessage, useLoad } from '../useLoad'
+import {
+  isOn,
+  lessonsIn,
+  lessonsWord,
+  plural,
+  stateOf,
+  titleOf,
+  TreeRow,
+  type Row,
+} from './deckRows'
+import { DeckTiles, tileRows, useFolderNav, type RowActions } from './DeckTiles'
 
 type Show = 'all' | 'on' | 'due'
 
@@ -23,28 +34,10 @@ const VIEW_CHOICES: readonly Choice<DeckView>[] = [
   { value: 'tiles', label: 'Tiles', icon: 'grid' },
 ]
 
-// Each level of the tree sits this much further in.
-const INDENT = 24
-
 // A message names up to this many lessons, then counts the rest.
 const MAX_NAMES = 5
 // A tree this long splits into two columns where the window is wide enough.
 const MIN_ROWS_TO_SPLIT = 8
-
-const plural = (count: number, one: string, many: string) => (count === 1 ? one : many)
-const lessonsWord = (count: number) => `${count} ${plural(count, 'lesson', 'lessons')}`
-
-/** What a deck is called in a row. */
-const titleOf = (node: DeckNode): string => node.label.title
-
-/** Lesson numbers read as a file index: 1 becomes "01". */
-const orderOf = (node: DeckNode): string | null =>
-  node.label.order === null ? null : String(node.label.order).padStart(2, '0')
-
-/** A lesson is a deck that holds cards of its own; it is on while any can be studied. */
-const lessonsIn = (node: DeckNode): DeckNode[] =>
-  subtree(node).filter((each) => !each.filtered && each.ownCards > 0)
-const isOn = (lesson: DeckNode): boolean => lesson.ownActive > 0
 
 const namesOf = (lessons: readonly DeckNode[]): string =>
   lessons.slice(0, MAX_NAMES).map(titleOf).join(', ') +
@@ -53,19 +46,6 @@ const namesOf = (lessons: readonly DeckNode[]): string =>
 interface Loaded {
   home: HomeData
   tree: DeckTree
-}
-
-type State = 'on' | 'off' | 'mixed'
-
-interface Row {
-  node: DeckNode
-  depth: number
-  /** A folder, a lesson, a folder's own cards, or a deck with no switch. */
-  kind: 'folder' | 'lesson' | 'loose' | 'plain'
-  open: boolean
-  /** Every lesson the row stands for, and the ones the filters leave listed. */
-  lessons: DeckNode[]
-  listed: DeckNode[]
 }
 
 /** One earlier change: what it was, and how each lesson it touched stood before. */
@@ -107,49 +87,13 @@ export function columnBreak(rows: readonly { depth: number }[]): number | null {
   return best
 }
 
-/** Where a menu opens for a right-click, or under the row when the keyboard asked for it. */
-function menuPoint(event: { clientX: number; clientY: number }, row: HTMLElement): MenuPoint {
-  if (event.clientX !== 0 || event.clientY !== 0) return { x: event.clientX, y: event.clientY }
-  const box = row.getBoundingClientRect()
-  return { x: box.left + 40, y: box.bottom - 6 }
-}
-
-/** One folder's part of the tiles view: its row as a heading, then its lessons as tiles. */
-export interface TileSection<R> {
-  /** The folder row, or null for lessons that come after a deeper folder's tiles. */
-  head: R | null
-  tiles: R[]
-  /** How deep the tiles sit in the tree. */
-  depth: number
-}
-
-/**
- * The tree's rows for the tiles view, in the same order as the list: each
- * folder row starts a section, and the rows after it at one depth are its tiles.
- */
-export function tileSections<R extends { kind: string; depth: number }>(
-  rows: readonly R[],
-): TileSection<R>[] {
-  const sections: TileSection<R>[] = []
-  for (const row of rows) {
-    const last = sections.at(-1)
-    if (row.kind === 'folder') sections.push({ head: row, tiles: [], depth: row.depth + 1 })
-    else if (last !== undefined && last.depth === row.depth) last.tiles.push(row)
-    else sections.push({ head: null, tiles: [row], depth: row.depth })
-  }
-  return sections
-}
-
-const stateOf = (lessons: readonly DeckNode[]): State => {
-  const on = lessons.filter(isOn).length
-  return on === 0 ? 'off' : on === lessons.length ? 'on' : 'mixed'
-}
-
 /** The Decks tab's one job: turn on the lessons to study today, then start. */
 export function DecksTab({
   api,
   view: initialView = 'list',
   onViewChange,
+  folderId = null,
+  onFolderChange,
   onSeeCards,
   onAddCard,
 }: {
@@ -157,6 +101,9 @@ export function DecksTab({
   /** List or tiles, as the student last left it. */
   view?: DeckView
   onViewChange?: (view: DeckView) => void
+  /** The folder open in the tiles view, as the student last left it; null for every deck. */
+  folderId?: number | null
+  onFolderChange?: (id: number | null) => void
   onSeeCards: (deckId: number) => void
   onAddCard: () => void
 }) {
@@ -174,6 +121,7 @@ export function DecksTab({
   const [show, setShow] = useState<Show>('all')
   const [query, setQuery] = useState('')
   const [view, setView] = useState<DeckView>(initialView)
+  const nav = useFolderNav(folderId, onFolderChange)
   const changeView = (next: DeckView) => {
     setView(next)
     if (next === 'tiles') track('deck-tiles')
@@ -383,6 +331,18 @@ export function DecksTab({
   const menuItems = (row: Row): MenuItem[] => {
     const state = stateOf(row.lessons)
     const items: MenuItem[] = []
+    // In the tiles, a folder's menu starts with Open, as Finder's does.
+    if (view === 'tiles' && row.kind === 'folder' && row.node.id !== nav.place) {
+      items.push({
+        key: 'open',
+        label: 'Open',
+        icon: 'folder',
+        onSelect: () => {
+          track('tiles-open')
+          nav.go(row.node.id)
+        },
+      })
+    }
     const root = pathTo(tree, row.node.id)[0]
     if (row.kind !== 'loose' && root !== undefined && root.id !== row.node.id) {
       items.push({
@@ -436,6 +396,9 @@ export function DecksTab({
     change(each(last.before), last.what, last.before, true)
   }
   const split = text === '' && view === 'list' ? columnBreak(rows) : null
+  // The folder open in the tiles; one that is gone, or is now a lesson, opens the top.
+  const opened = nav.place === null ? undefined : tree.byId.get(nav.place)
+  const here = opened !== undefined && isFolder(opened) ? opened : undefined
   const fold = (row: Row) =>
     setClosed((previous) => {
       const next = new Set(previous)
@@ -448,8 +411,7 @@ export function DecksTab({
     track('deck-menu')
     setMenu({ at, row })
   }
-  const rowProps = (row: Row) => ({
-    row,
+  const actions = (row: Row): RowActions => ({
     onToggle: () => toggle(row),
     onMenu: openMenu(row),
     onStudy: () => run(() => api.study(row.node.id)),
@@ -587,7 +549,8 @@ export function DecksTab({
                 {rows.map((row, index) => (
                   <TreeRow
                     key={`${row.kind}:${row.node.id}`}
-                    {...rowProps(row)}
+                    row={row}
+                    {...actions(row)}
                     columnStart={index === split}
                     onFold={() => fold(row)}
                   />
@@ -595,46 +558,17 @@ export function DecksTab({
               </ul>
             </>
           ) : (
-            <div className="ls-tiles-view" role="group" aria-label="Decks and lessons">
-              {tileSections(rows).map((section) => {
-                const first = section.head ?? section.tiles[0]
-                if (first === undefined) return null
-                const parent =
-                  section.head === null ? pathTo(tree, first.node.id).at(-2) : undefined
-                return (
-                  <div
-                    key={`${first.kind}:${first.node.id}`}
-                    className="ls-tile-section"
-                    style={{ '--depth': section.depth } as CSSProperties}
-                  >
-                    {section.head !== null && (
-                      <ul className="ls-tree ls-tile-heading">
-                        <TreeRow
-                          {...rowProps(section.head)}
-                          columnStart={false}
-                          onFold={() => section.head !== null && fold(section.head)}
-                        />
-                      </ul>
-                    )}
-                    {parent !== undefined && section.depth > 0 && (
-                      <p className="ls-tile-more">More in {titleOf(parent)}</p>
-                    )}
-                    {section.tiles.length > 0 && (
-                      <ul
-                        className="ls-tiles"
-                        aria-label={`Lessons in ${titleOf((section.head ?? first).node)}`}
-                      >
-                        {section.tiles.map((row) => (
-                          <Tile key={`${row.kind}:${row.node.id}`} {...rowProps(row)} />
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
+            <DeckTiles
+              tree={tree}
+              nav={nav}
+              here={here}
+              rows={tileRows(tree, here, matches, filtering, text !== '')}
+              search={query.trim()}
+              filtering={filtering}
+              actions={actions}
+            />
           )}
-          {rows.length === 0 && (
+          {view === 'list' && rows.length === 0 && (
             <p className="ls-tree-note">
               No lessons to list. {text !== '' ? 'Clear the search.' : 'Set Show to All.'}
             </p>
@@ -713,291 +647,5 @@ function FirstRun({ onAddCard, onImport }: { onAddCard: () => void; onImport: ()
         </button>
       </div>
     </section>
-  )
-}
-
-/** A module leads with its tag ("MSK/I"), its full name underneath; a lesson with its number. */
-function Title({ node, loose }: { node: DeckNode; loose: boolean }) {
-  if (loose) {
-    return (
-      <span className="ls-item-names">
-        <span className="ls-item-title">Not in a subdeck</span>
-      </span>
-    )
-  }
-  const order = orderOf(node)
-  return (
-    <span className="ls-item-names">
-      <span className="ls-item-title">
-        {order !== null && <span className="ls-num ls-order">{order}</span>}
-        <span className="ls-item-name">{breakable(node.label.short ?? titleOf(node))}</span>
-        {node.label.code !== null && <span className="ls-tag">{node.label.code}</span>}
-      </span>
-      {node.label.short !== null && <span className="ls-item-sub">{breakable(titleOf(node))}</span>}
-    </span>
-  )
-}
-
-function Numbers({ node }: { node: DeckNode }) {
-  const cell = (label: string, value: number) => (
-    // A zero is drawn quieter, so the counts that need doing stand out down the column.
-    <span className={`ls-tree-num ls-num${value === 0 ? ' ls-zero' : ''}`}>
-      <span className="ls-tree-lab">{label} </span>
-      {formatCount(value)}
-    </span>
-  )
-  return (
-    <span className="ls-tree-nums">
-      {cell('New', node.new)}
-      {cell('Learning', node.learning)}
-      {cell('Due', node.review)}
-    </span>
-  )
-}
-
-function TreeRow({
-  row,
-  columnStart,
-  onToggle,
-  onMenu,
-  onFold,
-  onStudy,
-  onSeeCards,
-}: {
-  row: Row
-  /** The first row of the second column, on a screen wide enough for two. */
-  columnStart: boolean
-  onToggle: () => void
-  onMenu: (at: MenuPoint, opener: HTMLElement) => void
-  onFold: () => void
-  onStudy: () => void
-  onSeeCards: () => void
-}) {
-  const { node, kind } = row
-  const loose = kind === 'loose'
-  // The word describes every lesson in the row, listed or not; a click changes the listed ones.
-  const state = stateOf(row.lessons)
-  const word = stateWord(row)
-  const partly = row.listed.length < row.lessons.length
-  const meta =
-    kind === 'folder'
-      ? partly
-        ? `${row.listed.length} of ${row.lessons.length} lessons listed`
-        : lessonsWord(row.lessons.length)
-      : null
-  const name = loose ? `Cards in ${titleOf(node)} itself` : titleOf(node)
-  const body = (
-    <>
-      <span className="ls-tree-name">
-        <Icon name={kind === 'folder' ? 'folder' : 'list'} />
-        <span className="ls-row-text">
-          <Title node={node} loose={loose} />
-          {meta !== null && <span className="ls-row-meta">{meta}</span>}
-        </span>
-      </span>
-      {!loose && <Numbers node={node} />}
-      <span className="ls-tree-gap" aria-hidden="true" />
-    </>
-  )
-  return (
-    <li
-      className={`ls-tree-row${kind === 'folder' ? ' ls-tree-folder' : ''}${state === 'off' && kind !== 'plain' ? ' ls-off' : ''}${columnStart ? ' ls-tree-colbreak' : ''}`}
-      style={{ paddingLeft: 4 + row.depth * INDENT }}
-      data-depth={Math.min(row.depth, 3)}
-      onContextMenu={(event) => {
-        if (kind === 'plain') return
-        event.preventDefault()
-        const element = event.currentTarget
-        onMenu(
-          menuPoint(event, element),
-          element.querySelector<HTMLElement>('.ls-tree-switch') ?? element,
-        )
-      }}
-    >
-      {kind === 'folder' ? (
-        <button
-          type="button"
-          className="ls-tree-fold"
-          aria-expanded={row.open}
-          aria-label={`${row.open ? 'Collapse' : 'Expand'} ${titleOf(node)}`}
-          onClick={onFold}
-        >
-          <Icon name="chevron" />
-        </button>
-      ) : (
-        <span className="ls-tree-fold" aria-hidden="true" />
-      )}
-      {kind === 'plain' ? (
-        <span className="ls-tree-switch ls-tree-plain">
-          {body}
-          <span className="ls-tree-state">
-            {node.filtered && <span className="ls-chip">Filtered</span>}
-          </span>
-        </span>
-      ) : (
-        <button
-          type="button"
-          className="ls-tree-switch"
-          role={kind === 'folder' ? 'checkbox' : 'switch'}
-          aria-checked={state === 'mixed' ? 'mixed' : state === 'on'}
-          aria-label={name}
-          aria-describedby={`ls-tree-word-${kind}-${node.id}`}
-          onClick={onToggle}
-        >
-          {body}
-          <span className="ls-tree-state" data-state={state}>
-            <span className="ls-switch-track" aria-hidden="true">
-              <span className="ls-switch-thumb" />
-            </span>
-            <span id={`ls-tree-word-${kind}-${node.id}`}>{word}</span>
-          </span>
-        </button>
-      )}
-      {!loose && (
-        <span className="ls-tree-actions">
-          {node.due > 0 && (
-            <button
-              type="button"
-              className="ls-btn ls-btn-ghost ls-btn-small"
-              aria-label={`Study ${titleOf(node)}`}
-              onClick={onStudy}
-            >
-              Study
-            </button>
-          )}
-          <button
-            type="button"
-            className="ls-btn ls-btn-ghost ls-btn-small"
-            aria-label={`See cards in ${titleOf(node)}`}
-            onClick={onSeeCards}
-          >
-            Cards
-          </button>
-        </span>
-      )}
-    </li>
-  )
-}
-
-/** "64 of 67 on" for a folder partly on; On or Off otherwise. */
-function stateWord(row: Row): string {
-  const state = stateOf(row.lessons)
-  const on = row.lessons.filter(isOn).length
-  return state === 'on' ? 'On' : state === 'off' ? 'Off' : `${on} of ${row.lessons.length} on`
-}
-
-/**
- * One lesson as a tile: its number and name, what it holds today, and its
- * switch. The whole tile is the switch, as a row is in the list; Study and
- * Cards sit in its bottom corner.
- */
-function Tile({
-  row,
-  onToggle,
-  onMenu,
-  onStudy,
-  onSeeCards,
-}: {
-  row: Row
-  onToggle: () => void
-  onMenu: (at: MenuPoint, opener: HTMLElement) => void
-  onStudy: () => void
-  onSeeCards: () => void
-}) {
-  const { node, kind } = row
-  const loose = kind === 'loose'
-  const state = stateOf(row.lessons)
-  const order = orderOf(node)
-  const name = loose ? `Cards in ${titleOf(node)} itself` : titleOf(node)
-  // The words come first, as they do beside a folder's counts in the heading above.
-  const count = (word: string, value: number) => (
-    <span className={`ls-tile-num${value === 0 ? ' ls-zero' : ''}`}>
-      {word} <span className="ls-num">{formatCount(value)}</span>
-    </span>
-  )
-  const body = (
-    <>
-      <span className="ls-tile-top">
-        <Icon name="list" />
-        {order !== null && <span className="ls-num ls-order">{order}</span>}
-        {node.label.code !== null && <span className="ls-tag">{node.label.code}</span>}
-      </span>
-      <span className="ls-tile-name">
-        {loose ? 'Not in a subdeck' : breakable(node.label.short ?? titleOf(node))}
-      </span>
-      {!loose && node.label.short !== null && (
-        <span className="ls-tile-sub">{breakable(titleOf(node))}</span>
-      )}
-      {!loose && (
-        <span className="ls-tile-nums">
-          {count('New', node.new)}
-          {count('Learning', node.learning)}
-          {count('Due', node.review)}
-        </span>
-      )}
-    </>
-  )
-  return (
-    <li
-      className={`ls-tile${state === 'off' && kind !== 'plain' ? ' ls-off' : ''}`}
-      onContextMenu={(event) => {
-        if (kind === 'plain') return
-        event.preventDefault()
-        const element = event.currentTarget
-        onMenu(
-          menuPoint(event, element),
-          element.querySelector<HTMLElement>('.ls-tile-switch') ?? element,
-        )
-      }}
-    >
-      {kind === 'plain' ? (
-        <span className="ls-tile-switch ls-tile-plain">
-          {body}
-          <span className="ls-tile-state">
-            {node.filtered ? <span className="ls-chip">Filtered</span> : 'No cards'}
-          </span>
-        </span>
-      ) : (
-        <button
-          type="button"
-          className="ls-tile-switch"
-          role="switch"
-          aria-checked={state === 'on'}
-          aria-label={name}
-          aria-describedby={`ls-tree-word-${kind}-${node.id}`}
-          onClick={onToggle}
-        >
-          {body}
-          <span className="ls-tile-state" data-state={state}>
-            <span id={`ls-tree-word-${kind}-${node.id}`}>{stateWord(row)}</span>
-            <span className="ls-switch-track" aria-hidden="true">
-              <span className="ls-switch-thumb" />
-            </span>
-          </span>
-        </button>
-      )}
-      {!loose && (
-        <span className="ls-tile-actions">
-          {node.due > 0 && (
-            <button
-              type="button"
-              className="ls-btn ls-btn-ghost ls-btn-small"
-              aria-label={`Study ${titleOf(node)}`}
-              onClick={onStudy}
-            >
-              Study
-            </button>
-          )}
-          <button
-            type="button"
-            className="ls-btn ls-btn-ghost ls-btn-small"
-            aria-label={`See cards in ${titleOf(node)}`}
-            onClick={onSeeCards}
-          >
-            Cards
-          </button>
-        </span>
-      )}
-    </li>
   )
 }

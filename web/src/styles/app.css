@@ -3044,34 +3044,104 @@ body.reduce-motion .ls-app *::after {
   min-height: 32px;
 }
 
-/* ── Decks as tiles (2026-11-30) ──
-   The same tree, its lessons drawn as tiles: each folder keeps its list row as
-   a heading (fold, counts, switch), and its lessons sit under it in a grid that
-   fills the width. The whole tile is the switch; Study and Cards sit in its
-   bottom-left corner. */
+/* ── Decks as tiles: Finder's icon view (2026-11-30) ──
+   One folder at a time. Back, Forward and the path sit above the tiles; the
+   open folder's own row (its counts and switch) sits under them; then its
+   decks and lessons as tiles that fill the width. A click selects a tile (a
+   blue edge, as Finder outlines a selection), a double-click opens it, and
+   each tile's switch is its own control in the tile's bottom row. */
 
 .ls-app .ls-tiles-view {
   margin-top: 4px;
 }
 
-.ls-app .ls-tile-section + .ls-tile-section {
-  margin-top: 6px;
+.ls-app .ls-tiles-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.ls-app .ls-tiles-step {
+  flex: none;
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+  color: var(--color-text);
+}
+
+.ls-app .ls-tiles-step:disabled {
+  color: var(--color-text-quiet);
+}
+
+.ls-app .ls-tiles-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin: 0 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.ls-app .ls-tiles-path li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ls-app .ls-tiles-path li > .ls-ico {
+  flex: none;
+  color: var(--color-text-quiet);
+}
+
+.ls-app .ls-tiles-path .ls-crumb {
+  display: block;
+  max-width: 340px;
+  min-height: 32px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text-secondary);
+  font: 500 var(--t-body) / 32px var(--font-sans);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ls-app .ls-tiles-path .ls-crumb:hover {
+  background: var(--color-control);
+  color: var(--color-text);
+}
+
+.ls-app .ls-tiles-path .ls-crumb[aria-current='page'] {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.ls-app .ls-tiles-where {
+  margin: 0 0 0 8px;
+  color: var(--color-text-secondary);
+}
+
+/* The open folder: its list row on a band, its counts labelled since no header sits above. */
+.ls-app .ls-tile-heading {
+  margin-bottom: 12px;
 }
 
 .ls-app .ls-tile-heading > .ls-tree-row,
 .ls-app .ls-tile-heading > .ls-tree-row[data-depth='0'] {
   margin-top: 0;
+  background: var(--color-surface-sunken);
 }
 
-.ls-app .ls-tile-section:has(> .ls-tile-heading > .ls-tree-row[data-depth='0']) {
-  margin-top: 14px;
-}
-
-.ls-app .ls-tile-section:first-child {
-  margin-top: 0;
-}
-
-/* No column header over tiles, so each folder's counts say what they are. */
 .ls-app .ls-tile-heading .ls-tree-nums {
   gap: 16px;
 }
@@ -3092,75 +3162,41 @@ body.reduce-motion .ls-app *::after {
   font-family: var(--font-sans);
 }
 
-.ls-app .ls-tile-more {
-  margin: 8px 0 0 calc(30px + (var(--depth, 1) - 1) * 24px);
-  color: var(--color-text-secondary);
-  font-size: var(--t-small);
-}
-
 .ls-app .ls-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 12px;
-  margin: 8px 0 14px calc(30px + (var(--depth, 1) - 1) * 24px);
-  padding: 0;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 2px;
   list-style: none;
 }
 
 .ls-app .ls-tile {
   position: relative;
   display: flex;
-  min-width: 0;
-}
-
-.ls-app .ls-tile.ls-off {
-  background: none;
-}
-
-.ls-app .ls-tile-switch {
-  display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
   min-width: 0;
-  min-height: 168px;
-  margin: 0;
-  padding: 14px 14px 10px;
+  min-height: 176px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface);
   box-shadow: var(--shadow-raised);
-  color: var(--color-text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
   transition:
     background-color var(--dur-micro) var(--ease-out),
     border-color var(--dur-micro) var(--ease-out);
 }
 
-.ls-app .ls-tile-switch:hover {
-  border-color: var(--color-switch-mixed);
+.ls-app .ls-tile:hover {
   background: var(--color-row-hover);
 }
 
-.ls-app .ls-tile-plain {
-  cursor: default;
-}
-
-.ls-app .ls-tile-plain:hover {
-  border-color: var(--color-border);
-  background: var(--color-surface);
-}
-
 /* Off: the tile sinks into the panel and its name goes gray, as an off row does. */
-.ls-app .ls-tile.ls-off .ls-tile-switch {
+.ls-app .ls-tile.ls-off {
   background: var(--color-surface-sunken);
   box-shadow: none;
 }
 
-.ls-app .ls-tile.ls-off .ls-tile-switch:hover {
+.ls-app .ls-tile.ls-off:hover {
   background: var(--color-row-hover);
 }
 
@@ -3169,18 +3205,67 @@ body.reduce-motion .ls-app *::after {
   color: var(--color-text-secondary);
 }
 
+/* Selected: Finder's blue, as a 2px edge and a tint. */
+.ls-app .ls-tile[data-selected='true'],
+.ls-app .ls-tile[data-selected='true']:hover {
+  border-color: var(--color-primary);
+  background: var(--color-primary-tint);
+  box-shadow: 0 0 0 1px var(--color-primary);
+}
+
+/* The tile is the button that selects and opens; its foot row sits above it. */
+.ls-app .ls-tile-open {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 14px 4px;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.ls-app .ls-tile-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-card);
+}
+
+.ls-app .ls-tile-open:focus-visible {
+  outline: none !important;
+}
+
+.ls-app .ls-tile-open:focus-visible::after {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 3px;
+}
+
 .ls-app .ls-tile-top {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 24px;
+  min-height: 32px;
   color: var(--color-text-secondary);
   font-size: var(--t-small);
 }
 
 .ls-app .ls-tile-top > .ls-ico {
-  width: 1.4em;
-  height: 1.4em;
+  width: 1.6em;
+  height: 1.6em;
+}
+
+/* Finder's light-blue folder, larger than a lesson's icon. */
+.ls-app .ls-tile-folder .ls-tile-top > .ls-ico {
+  width: 2.2em;
+  height: 2.2em;
+  color: var(--color-folder);
 }
 
 .ls-app .ls-tile-top .ls-order {
@@ -3197,7 +3282,8 @@ body.reduce-motion .ls-app *::after {
   -webkit-line-clamp: 2;
 }
 
-.ls-app .ls-tile-sub {
+.ls-app .ls-tile-sub,
+.ls-app .ls-tile-meta {
   overflow: hidden;
   color: var(--color-text-secondary);
   font-size: var(--t-small);
@@ -3211,7 +3297,7 @@ body.reduce-motion .ls-app *::after {
   flex-wrap: wrap;
   gap: 2px 12px;
   margin-top: auto;
-  padding-top: 6px;
+  padding-top: 8px;
   color: var(--color-text-secondary);
   font-size: var(--t-small);
 }
@@ -3226,44 +3312,18 @@ body.reduce-motion .ls-app *::after {
   font-weight: 400;
 }
 
-.ls-app .ls-tile-state {
+.ls-app .ls-tile-foot {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  min-height: 34px;
-  margin-top: 4px;
-  color: var(--color-text-secondary);
-  font: 500 var(--t-small) / 1.2 var(--font-sans);
-  white-space: nowrap;
-}
-
-.ls-app .ls-tile-state .ls-switch-track {
-  position: relative;
-  display: inline-block;
-}
-
-.ls-app .ls-tile-state .ls-switch-thumb {
-  position: absolute;
-  transition: transform var(--dur-micro) var(--ease-out);
-}
-
-.ls-app .ls-tile-state[data-state='on'] .ls-switch-track {
-  background: var(--color-primary);
-}
-
-.ls-app .ls-tile-state[data-state='on'] .ls-switch-thumb {
-  transform: translateX(16px);
-}
-
-.night-mode .ls-app .ls-tile-state[data-state='on'] .ls-switch-thumb {
-  background: var(--white);
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 10px 8px 6px;
 }
 
 .ls-app .ls-tile-actions {
-  position: absolute;
-  bottom: 10px;
-  left: 6px;
   display: flex;
   gap: 0;
 }
@@ -3276,38 +3336,97 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-tile:hover .ls-tile-actions .ls-btn,
+.ls-app .ls-tile[data-selected='true'] .ls-tile-actions .ls-btn,
 .ls-app .ls-tile-actions .ls-btn:focus-visible {
   color: var(--color-link);
 }
 
-/* Phone: two tiles a row, and each level steps in a little instead of a whole fold's width. */
+.ls-app .ls-tile-toggle,
+.ls-app .ls-tile-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  margin-left: auto;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--color-text-secondary);
+  font: 500 var(--t-small) / 1.2 var(--font-sans);
+  white-space: nowrap;
+}
+
+.ls-app .ls-tile-toggle {
+  cursor: pointer;
+}
+
+.ls-app .ls-tile-toggle .ls-switch-track {
+  position: relative;
+  display: inline-block;
+}
+
+.ls-app .ls-tile-toggle .ls-switch-thumb {
+  position: absolute;
+  transition: transform var(--dur-micro) var(--ease-out);
+}
+
+.ls-app .ls-tile-toggle[data-state='on'] .ls-switch-track {
+  background: var(--color-primary);
+}
+
+.ls-app .ls-tile-toggle[data-state='on'] .ls-switch-thumb {
+  transform: translateX(16px);
+}
+
+.ls-app .ls-tile-toggle[data-state='mixed'] .ls-switch-track {
+  background: var(--color-switch-mixed);
+}
+
+.ls-app .ls-tile-toggle[data-state='mixed'] .ls-switch-thumb {
+  transform: translateX(8px);
+}
+
+.night-mode .ls-app .ls-tile-toggle[data-state='on'] .ls-switch-thumb {
+  background: var(--white);
+}
+
+/* Phone: two tiles a row. A tap opens, so Cards gives way; Study and the switch stay. */
 @media (max-width: 640px) {
   .ls-app .ls-tiles {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     gap: 8px;
-    margin-left: calc(var(--depth, 1) * 8px);
   }
 
-  .ls-app .ls-tile-more {
-    margin-left: calc(var(--depth, 1) * 8px);
+  .ls-app .ls-tile {
+    min-height: 156px;
   }
 
-  .ls-app .ls-tile-switch {
-    min-height: 150px;
-    padding: 12px 10px 8px;
+  .ls-app .ls-tile-open {
+    padding: 12px 10px 2px;
   }
 
   .ls-app .ls-tile-nums {
     gap: 0 8px;
   }
 
+  .ls-app .ls-tile-actions .ls-btn:last-child {
+    display: none;
+  }
+
+  /* A partly-on folder's "5 of 9 on" takes the room; the switch drops to its own line. */
+  .ls-app .ls-tile-foot {
+    flex-wrap: wrap;
+    padding: 0 6px 6px 2px;
+  }
+
   .ls-app .ls-tile-heading .ls-tree-nums {
     gap: 0 10px;
   }
 
-  /* No room for Study and Cards beside the switch; a long press or right-click still has them. */
-  .ls-app .ls-tile-actions {
-    display: none;
+  .ls-app .ls-tiles-path .ls-crumb {
+    max-width: 180px;
+    padding: 0 6px;
   }
 }
 

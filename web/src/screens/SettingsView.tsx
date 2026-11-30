@@ -19,6 +19,7 @@ import { clearUsage, readUsage, USAGE_NAMES, type UsageEvent } from '../usage'
 import { errorMessage, useLoad } from '../useLoad'
 import { RevertSection, UpdatesSection } from './AddonSettings'
 import { ShortcutList } from './CardActions'
+import { TILE_SHORTCUTS } from './DeckTiles'
 
 /** Everything a student rarely changes, out of the way of studying. */
 export function SettingsView({
@@ -127,6 +128,8 @@ export function SettingsView({
             onChange={onCardMenuChange}
           />
           {cardMenu && <ShortcutList />}
+          <h3 className="ls-label ls-keys-head">Decks, as tiles</h3>
+          <ShortcutList keys={TILE_SHORTCUTS} />
         </section>
         <section className="ls-card ls-section" aria-labelledby="ls-school-title">
           <h2 className="ls-h2" id="ls-school-title">

@@ -5,24 +5,35 @@ import type { Api } from '../api'
 import { sampleData } from '../sample'
 import { spyApi } from '../test/support'
 import type { DeckView } from '../storage'
-import { DecksTab, tileSections } from './DecksTab'
+import { DecksTab } from './DecksTab'
 
 const CADAVER = 'Anatomy - cadaver (USUHS)'
 
-const setup = (onSeeCards = vi.fn(), view: DeckView = 'list') => {
+const setup = (onSeeCards = vi.fn(), view: DeckView = 'list', folderId: number | null = null) => {
   const api = spyApi()
   const onViewChange = vi.fn()
+  const onFolderChange = vi.fn()
   render(
     <DecksTab
       api={api}
       view={view}
       onViewChange={onViewChange}
+      folderId={folderId}
+      onFolderChange={onFolderChange}
       onSeeCards={onSeeCards}
       onAddCard={vi.fn()}
     />,
   )
-  return { api, onSeeCards, onViewChange, user: userEvent.setup() }
+  return { api, onSeeCards, onViewChange, onFolderChange, user: userEvent.setup() }
 }
+
+const USU = 'USU Official Anatomy Deck'
+const MSK = 'Musculoskeletal/Integumentary'
+const tiles = () => screen.findByRole('group', { name: 'Decks and lessons' })
+/** The tile itself: a click selects it, a double-click opens it. */
+const tile = (name: string) =>
+  within(screen.getByRole('group', { name: 'Decks and lessons' })).getByRole('button', { name })
+const thisFolder = () => screen.getByRole('list', { name: 'This folder' })
 
 const tree = () => screen.findByRole('list', { name: 'Decks and lessons' })
 
@@ -224,57 +235,93 @@ describe('DecksTab', () => {
     expect(list.querySelectorAll('.ls-tree-colbreak')).toHaveLength(1)
   })
 
-  test('Tiles shows each folder as a heading over its lessons, and the choice is kept', async () => {
-    const { api, onViewChange, user } = setup()
+  test('Tiles show the top-level decks as folders, and a double-click opens one', async () => {
+    const { api, onViewChange, onFolderChange, user } = setup()
     await tree()
     await user.click(screen.getByRole('radio', { name: 'Tiles' }))
     expect(onViewChange).toHaveBeenCalledWith('tiles')
-    const view = screen.getByRole('group', { name: 'Decks and lessons' })
+    const view = await tiles()
     expect(screen.queryByRole('list', { name: 'Decks and lessons' })).toBeNull()
-    expect(within(view).getByRole('checkbox', { name: CADAVER })).toHaveAttribute(
+    expect(within(view).getByRole('checkbox', { name: USU })).toHaveAttribute(
       'aria-checked',
       'mixed',
     )
-    const tiles = within(view).getByRole('list', { name: `Lessons in ${CADAVER}` })
-    const back = within(tiles).getByRole('switch', { name: 'Back' })
+    expect(within(view).queryByRole('switch', { name: 'Back' })).toBeNull()
+
+    // One click selects; it doesn't open.
+    await user.click(tile(USU))
+    expect(tile(USU).closest('li')).toHaveAttribute('data-selected', 'true')
+    expect(screen.queryByRole('list', { name: 'This folder' })).toBeNull()
+
+    await user.dblClick(tile(USU))
+    expect(onFolderChange).toHaveBeenLastCalledWith(10)
+    expect(within(thisFolder()).getByRole('checkbox', { name: USU })).toBeInTheDocument()
+    await user.dblClick(tile(MSK))
+    await user.dblClick(tile(CADAVER))
+    expect(screen.getByRole('button', { name: CADAVER, current: 'page' })).toBeInTheDocument()
+
+    const back = within(await tiles()).getByRole('switch', { name: 'Back' })
     expect(back).toBeChecked()
-    expect(back).toHaveTextContent(/New 20.*Learning 0.*Due 18/)
+    expect(back.closest('li')).toHaveTextContent(/New 20.*Learning 0.*Due 18/)
     await user.click(back)
     expect(api.switchDeck).toHaveBeenCalledWith(15, false, true)
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Back' })).not.toBeChecked())
+
+    // Back returns to the folder above with the folder just left selected; the path goes anywhere.
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(within(thisFolder()).getByRole('checkbox', { name: MSK })).toBeInTheDocument()
+    expect(tile(CADAVER).closest('li')).toHaveAttribute('data-selected', 'true')
+    await user.click(screen.getByRole('button', { name: 'Go forward' }))
+    expect(within(thisFolder()).getByRole('checkbox', { name: CADAVER })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'All decks' }))
+    expect(screen.queryByRole('list', { name: 'This folder' })).toBeNull()
+    expect(onFolderChange).toHaveBeenLastCalledWith(null)
+  })
+
+  test('Finder keys: arrows select, Cmd-Down opens, Space switches, Cmd-Up goes up', async () => {
+    const { api, user } = setup(vi.fn(), 'tiles')
+    await tiles()
+    await user.click(tile(USU))
+    await user.keyboard('{Meta>}{ArrowDown}{/Meta}')
+    expect(within(thisFolder()).getByRole('checkbox', { name: USU })).toBeInTheDocument()
+    const first = screen.getByRole('button', { name: 'READ ME - Instructions' })
+    await waitFor(() => expect(first).toHaveFocus())
+    await user.keyboard('{ArrowRight}')
+    expect(tile('Foundations')).toHaveFocus()
+    await user.keyboard(' ')
     await waitFor(() =>
-      expect(within(tiles).getByRole('switch', { name: 'Back' })).not.toBeChecked(),
+      expect(screen.getByRole('switch', { name: 'Foundations' })).not.toBeChecked(),
     )
+    expect(api.switchDeck).toHaveBeenCalledTimes(1)
+    await user.keyboard('{Meta>}{ArrowUp}{/Meta}')
+    expect(screen.queryByRole('list', { name: 'This folder' })).toBeNull()
+    await waitFor(() => expect(tile(USU)).toHaveFocus())
+    expect(tile(USU).closest('li')).toHaveAttribute('data-selected', 'true')
   })
 
-  test('a folded folder hides its tiles, and a saved Tiles choice opens as tiles', async () => {
-    const { user } = setup(vi.fn(), 'tiles')
-    const view = await screen.findByRole('group', { name: 'Decks and lessons' })
-    expect(screen.getByRole('radio', { name: 'Tiles' })).toBeChecked()
-    await user.click(within(view).getByRole('button', { name: `Collapse ${CADAVER}` }))
-    expect(within(view).queryByRole('list', { name: `Lessons in ${CADAVER}` })).toBeNull()
-    expect(within(view).queryByRole('switch', { name: 'Back' })).toBeNull()
+  test('the tiles open where they were left, and a search looks in every deck', async () => {
+    const { user } = setup(vi.fn(), 'tiles', 14)
+    await tiles()
+    expect(within(thisFolder()).getByRole('checkbox', { name: CADAVER })).toBeInTheDocument()
+    await user.type(screen.getByRole('textbox', { name: 'Find a lesson' }), 'canal')
+    expect(screen.getByText('Lessons matching “canal” in every deck')).toBeInTheDocument()
+    const found = within(screen.getByRole('list', { name: 'Lessons found' })).getAllByRole(
+      'listitem',
+    )
+    expect(found).toHaveLength(1)
+    expect(found[0]).toHaveTextContent('Vertebral Canal')
+    expect(found[0]).toHaveTextContent(`${USU} › ${MSK} › ${CADAVER}`)
   })
 
-  test('tile sections follow the tree: lessons after a deeper folder start their own section', () => {
-    const rows = [
-      { kind: 'folder', depth: 0, id: 'A' },
-      { kind: 'lesson', depth: 1, id: 'a1' },
-      { kind: 'folder', depth: 1, id: 'B' },
-      { kind: 'lesson', depth: 2, id: 'b1' },
-      { kind: 'lesson', depth: 2, id: 'b2' },
-      { kind: 'lesson', depth: 1, id: 'a2' },
-      { kind: 'plain', depth: 0, id: 'C' },
-    ]
-    const ids = tileSections(rows).map((section) => ({
-      head: section.head?.id ?? null,
-      tiles: section.tiles.map((row) => row.id),
-      depth: section.depth,
-    }))
-    expect(ids).toEqual([
-      { head: 'A', tiles: ['a1'], depth: 1 },
-      { head: 'B', tiles: ['b1', 'b2'], depth: 2 },
-      { head: null, tiles: ['a2'], depth: 1 },
-      { head: null, tiles: ['C'], depth: 0 },
-    ])
+  test('a folder that is gone opens the top, and right-click offers Open first', async () => {
+    const { user } = setup(vi.fn(), 'tiles', 999_999)
+    await tiles()
+    expect(screen.queryByRole('list', { name: 'This folder' })).toBeNull()
+    fireEvent.contextMenu(tile(USU), { clientX: 20, clientY: 30 })
+    const menu = await screen.findByRole('menu', { name: `Actions for ${USU}` })
+    const items = within(menu).getAllByRole('menuitem')
+    expect(items[0]).toHaveTextContent('Open')
+    await user.click(items[0] as HTMLElement)
+    expect(within(thisFolder()).getByRole('checkbox', { name: USU })).toBeInTheDocument()
   })
 })
