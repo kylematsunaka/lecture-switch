@@ -21,7 +21,8 @@ import {
 export const STORAGE_KEY = 'lecture-switch:prefs:v1'
 export const TABS = ['decks', 'cards', 'add'] as const
 export type Tab = (typeof TABS)[number]
-export const DECK_VIEWS = ['grid', 'list'] as const
+/** How the Decks tab shows the tree: Finder's list view, or its lessons as tiles under each folder. */
+export const DECK_VIEWS = ['list', 'tiles'] as const
 export type DeckView = (typeof DECK_VIEWS)[number]
 /** How the Cards tab opens a folder: as its own page, or in place inside a tree. */
 export const FOLDER_OPEN = ['pages', 'inPlace'] as const
@@ -106,7 +107,7 @@ export interface Prefs {
 export const DEFAULT_PREFS: Prefs = {
   tab: 'decks',
   folderId: null,
-  deckView: 'grid',
+  deckView: 'list',
   search: { text: '', state: 'all', kind: 'all' },
   place: TOP_PLACES.deck,
   folderBy: {},

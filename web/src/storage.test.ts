@@ -34,7 +34,7 @@ describe('normalizePrefs', () => {
     const prefs = {
       tab: 'cards',
       folderId: 14,
-      deckView: 'list',
+      deckView: 'tiles',
       search: { text: 'plexus', state: 'due', kind: 'picture' },
       place: { by: 'week', pack: 'msk2', week: 2, sessionId: 'lab.msk2.lab-05', outside: false },
       folderBy: { '10': 'tag:anatomy', '50': 'added' },
@@ -70,7 +70,7 @@ describe('normalizePrefs', () => {
     const prefs = normalizePrefs({
       tab: 'lectures',
       folderId: 'top',
-      deckView: 'tiles',
+      deckView: 'cards',
       search: { text: 5, state: 'mastered', kind: 'video', deckId: -1 },
       place: { by: 'shelf', deckId: 3 },
       usu: 1,
@@ -81,6 +81,10 @@ describe('normalizePrefs', () => {
       pictureSide: 'middle',
     })
     expect(prefs).toEqual(DEFAULT_PREFS)
+  })
+
+  test('the old grid view, gone since the design pass, opens as the list', () => {
+    expect(normalizePrefs({ deckView: 'grid' }).deckView).toBe('list')
   })
 
   test('the old Study tab opens as Decks', () => {

@@ -4,14 +4,24 @@ import { describe, expect, test, vi } from 'vitest'
 import type { Api } from '../api'
 import { sampleData } from '../sample'
 import { spyApi } from '../test/support'
-import { DecksTab } from './DecksTab'
+import type { DeckView } from '../storage'
+import { DecksTab, tileSections } from './DecksTab'
 
 const CADAVER = 'Anatomy - cadaver (USUHS)'
 
-const setup = (onSeeCards = vi.fn()) => {
+const setup = (onSeeCards = vi.fn(), view: DeckView = 'list') => {
   const api = spyApi()
-  render(<DecksTab api={api} onSeeCards={onSeeCards} onAddCard={vi.fn()} />)
-  return { api, onSeeCards, user: userEvent.setup() }
+  const onViewChange = vi.fn()
+  render(
+    <DecksTab
+      api={api}
+      view={view}
+      onViewChange={onViewChange}
+      onSeeCards={onSeeCards}
+      onAddCard={vi.fn()}
+    />,
+  )
+  return { api, onSeeCards, onViewChange, user: userEvent.setup() }
 }
 
 const tree = () => screen.findByRole('list', { name: 'Decks and lessons' })
@@ -212,5 +222,59 @@ describe('DecksTab', () => {
     const list = screen.getByRole('list', { name: 'Decks and lessons' })
     expect(list).toHaveClass('ls-tree-splits')
     expect(list.querySelectorAll('.ls-tree-colbreak')).toHaveLength(1)
+  })
+
+  test('Tiles shows each folder as a heading over its lessons, and the choice is kept', async () => {
+    const { api, onViewChange, user } = setup()
+    await tree()
+    await user.click(screen.getByRole('radio', { name: 'Tiles' }))
+    expect(onViewChange).toHaveBeenCalledWith('tiles')
+    const view = screen.getByRole('group', { name: 'Decks and lessons' })
+    expect(screen.queryByRole('list', { name: 'Decks and lessons' })).toBeNull()
+    expect(within(view).getByRole('checkbox', { name: CADAVER })).toHaveAttribute(
+      'aria-checked',
+      'mixed',
+    )
+    const tiles = within(view).getByRole('list', { name: `Lessons in ${CADAVER}` })
+    const back = within(tiles).getByRole('switch', { name: 'Back' })
+    expect(back).toBeChecked()
+    expect(back).toHaveTextContent(/New 20.*Learning 0.*Due 18/)
+    await user.click(back)
+    expect(api.switchDeck).toHaveBeenCalledWith(15, false, true)
+    await waitFor(() =>
+      expect(within(tiles).getByRole('switch', { name: 'Back' })).not.toBeChecked(),
+    )
+  })
+
+  test('a folded folder hides its tiles, and a saved Tiles choice opens as tiles', async () => {
+    const { user } = setup(vi.fn(), 'tiles')
+    const view = await screen.findByRole('group', { name: 'Decks and lessons' })
+    expect(screen.getByRole('radio', { name: 'Tiles' })).toBeChecked()
+    await user.click(within(view).getByRole('button', { name: `Collapse ${CADAVER}` }))
+    expect(within(view).queryByRole('list', { name: `Lessons in ${CADAVER}` })).toBeNull()
+    expect(within(view).queryByRole('switch', { name: 'Back' })).toBeNull()
+  })
+
+  test('tile sections follow the tree: lessons after a deeper folder start their own section', () => {
+    const rows = [
+      { kind: 'folder', depth: 0, id: 'A' },
+      { kind: 'lesson', depth: 1, id: 'a1' },
+      { kind: 'folder', depth: 1, id: 'B' },
+      { kind: 'lesson', depth: 2, id: 'b1' },
+      { kind: 'lesson', depth: 2, id: 'b2' },
+      { kind: 'lesson', depth: 1, id: 'a2' },
+      { kind: 'plain', depth: 0, id: 'C' },
+    ]
+    const ids = tileSections(rows).map((section) => ({
+      head: section.head?.id ?? null,
+      tiles: section.tiles.map((row) => row.id),
+      depth: section.depth,
+    }))
+    expect(ids).toEqual([
+      { head: 'A', tiles: ['a1'], depth: 1 },
+      { head: 'B', tiles: ['b1', 'b2'], depth: 2 },
+      { head: null, tiles: ['a2'], depth: 1 },
+      { head: null, tiles: ['C'], depth: 0 },
+    ])
   })
 })

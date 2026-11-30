@@ -949,80 +949,6 @@ body.ls-page {
   white-space: nowrap;
 }
 
-/* Grid view: folders and files as tiles. */
-.ls-app .ls-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 16px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ls-app .ls-tile {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-height: 150px;
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-  transition: border-color var(--dur-micro) var(--ease-out);
-}
-
-.ls-app .ls-tile-folder:hover {
-  border-color: var(--color-switch-mixed);
-}
-
-.ls-app .ls-tile-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  color: var(--color-text-secondary);
-}
-
-.ls-app .ls-tile-head > .ls-ico {
-  margin-top: 3px;
-}
-
-/* The whole folder tile opens it; the switch inside stays its own control. */
-.ls-app .ls-tile-open {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-  cursor: pointer;
-}
-
-.ls-app .ls-tile-open::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-card);
-}
-
-.ls-app .ls-tile-open:focus-visible {
-  outline: none !important;
-}
-
-.ls-app .ls-tile-open:focus-visible::after {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
-
-.ls-app .ls-tile-foot {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
-  color: var(--color-text-secondary);
-}
-
 .ls-app .ls-item-title {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1048,10 +974,6 @@ body.ls-page {
   font-weight: 400;
 }
 
-.ls-app .ls-tile-head > .ls-ico:last-child {
-  margin-left: auto;
-}
-
 .ls-app .ls-order {
   color: var(--color-text-secondary);
   font-size: var(--t-small);
@@ -1064,16 +986,6 @@ body.ls-page {
 
 .ls-app .ls-due-count .ls-num {
   font-size: var(--t-h2);
-}
-
-.ls-app .ls-due-none {
-  color: var(--color-text-secondary);
-}
-
-.ls-app .ls-item-actions {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
 }
 
 .ls-app .ls-off {
@@ -1656,10 +1568,6 @@ body.ls-page {
 
   .ls-app .ls-deck-list .ls-due-count {
     min-width: 0;
-  }
-
-  .ls-app .ls-grid {
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   }
 }
 
@@ -2278,23 +2186,23 @@ body.reduce-motion .ls-app *::after {
   white-space: nowrap;
 }
 
-/* ── Hard lines (2026-11-29) ──
-   Kyle asked for less space and less bubble, more lines, a Cards header a third
-   the height, card rows that say more, fewer colours with more contrast, and a
-   deck list that reads like Finder's list view. So: a white panel with a 1px
-   border on the gray ground, hairlines between rows, a darker line around
-   anything to type in or press, 4-6px corners, no shadows except menus and
-   dialogs, and rows one line tall in Finder's stripes. These rules replace the
-   earlier "ink on colour", "soft surfaces" and "room to work" layers. */
+/* ── Finder (2026-11-30), over the hard-lines layout of 2026-11-29 ──
+   The layout is the hard-lines one: a panel on the gray ground, a Cards header
+   a third the height, card rows that say more, and a deck list like Finder's
+   list view. On 2026-11-30 Kyle asked for Finder's colours, lines between the
+   soft look and the hard one, and larger type. So: faint separators, a light
+   shadow under the panel, 8-10px corners, an edge only on controls, 16px text
+   and 40px rows. These rules replace the earlier "ink on colour", "soft
+   surfaces" and "room to work" layers. */
 
 .ls-app {
-  max-width: 2400px;
+  max-width: 2800px;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  padding: 4px clamp(8px, 1.2vw, 24px) clamp(8px, 1.2vw, 20px);
+  padding: 6px clamp(10px, 1.4vw, 28px) clamp(10px, 1.4vw, 24px);
   font-size: var(--t-body);
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 /* Header: the tabs sit on the ground, underlined when chosen. */
@@ -2310,8 +2218,8 @@ body.reduce-motion .ls-app *::after {
 
 .ls-app .ls-tab,
 .ls-app .ls-settings-button {
-  min-height: 38px;
-  padding: 0 14px;
+  min-height: 46px;
+  padding: 0 16px;
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
@@ -2327,31 +2235,31 @@ body.reduce-motion .ls-app *::after {
 .ls-app .ls-tab:hover,
 .ls-app .ls-settings-button:hover:not(:disabled) {
   background: none;
-  border-bottom-color: var(--color-border-strong);
+  border-bottom-color: var(--color-text-quiet);
 }
 
 .ls-app .ls-tab[aria-selected='true'],
 .ls-app .ls-settings-button[aria-pressed='true'] {
-  border-bottom-color: var(--color-on-bg);
+  border-bottom-color: var(--color-primary);
   background: none;
   color: var(--color-on-bg);
   font-weight: 600;
 }
 
-/* The panel: white, one hard border, square-ish. */
+/* The panel: Finder's content area, a faint edge and a light shadow. */
 .ls-app .ls-panel {
   flex: 1 1 auto;
-  padding: 14px 18px;
-  border: 1px solid var(--color-border-strong);
+  padding: 18px 22px;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface);
-  box-shadow: none;
+  box-shadow: var(--shadow-panel);
 }
 
 .ls-app .ls-h1 {
-  margin: 0 0 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--color-border);
+  margin: 0 0 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border-subtle);
   font-size: var(--t-h1);
   letter-spacing: 0;
 }
@@ -2362,13 +2270,13 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-overline {
-  font-size: 11px;
-  letter-spacing: 1px;
+  font-size: 12px;
+  letter-spacing: 0.8px;
 }
 
 .ls-app .ls-card {
-  margin-bottom: 12px;
-  padding: 12px 14px;
+  margin-bottom: 14px;
+  padding: 14px 18px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface);
@@ -2376,19 +2284,19 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-card.ls-section > * + * {
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .ls-app .ls-card.ls-section > .ls-h2 {
-  margin: -12px -14px 0;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--color-border);
+  margin: -14px -18px 0;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-card) var(--radius-card) 0 0;
   background: var(--color-surface-sunken);
 }
 
 .ls-app .ls-card.ls-section > .ls-h2 + * {
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .ls-app .ls-list {
@@ -2399,65 +2307,79 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-row {
-  gap: 12px;
-  padding: 6px 12px;
+  gap: 14px;
+  padding: 8px 14px;
 }
 
-/* Buttons: one height, a hard edge, the main action filled. */
+/* Buttons: macOS push buttons, a gray fill and a faint edge; the main action filled. */
 .ls-app .ls-btn {
-  gap: 6px;
+  gap: 8px;
   min-height: var(--control-height);
-  padding: 0 12px;
+  padding: 0 14px;
   border: 1px solid transparent;
   border-radius: var(--radius-button);
   box-shadow: none;
   font: 500 var(--t-small) / 1 var(--font-sans);
 }
 
-.ls-app .ls-btn-primary,
-.ls-app .ls-btn-start {
+.ls-app .ls-btn-primary {
   border-color: var(--color-primary);
   background: var(--color-primary);
+  box-shadow: var(--shadow-control);
   color: var(--color-on-primary);
 }
 
-.ls-app .ls-btn-primary:hover:not(:disabled),
-.ls-app .ls-btn-start:hover:not(:disabled) {
+.ls-app .ls-btn-primary:hover:not(:disabled) {
   border-color: var(--color-primary-hover);
   background: var(--color-primary-hover);
 }
 
+/* Start is the one orange thing on the screen. */
+.ls-app .ls-btn-start {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  box-shadow: var(--shadow-control);
+  color: var(--color-on-accent);
+}
+
+.ls-app .ls-btn-start:hover:not(:disabled) {
+  border-color: var(--color-accent-hover);
+  background: var(--color-accent-hover);
+}
+
 .ls-app .ls-btn-secondary {
-  border-color: var(--color-border-strong);
-  background: var(--color-surface);
+  border-color: var(--color-border);
+  background: var(--color-control);
+  box-shadow: var(--shadow-control);
   color: var(--color-text);
 }
 
 .ls-app .ls-btn-secondary:hover:not(:disabled) {
-  background: var(--color-surface-sunken);
+  background: var(--color-control-hover);
 }
 
 .ls-app .ls-btn-ghost {
-  padding: 0 8px;
-  color: var(--color-text);
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  padding: 0 10px;
+  color: var(--color-link);
+  text-decoration: none;
 }
 
 .ls-app .ls-btn-ghost:hover:not(:disabled) {
-  background: var(--color-surface-sunken);
+  background: var(--color-control);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .ls-app .ls-btn-small,
 .ls-app .ls-btn-ghost.ls-btn-small {
-  min-height: 28px;
-  padding: 0 10px;
+  min-height: 32px;
+  padding: 0 12px;
   font-size: var(--t-small);
 }
 
 .ls-app .ls-btn-start {
-  min-height: 36px;
-  padding: 0 16px;
+  min-height: 44px;
+  padding: 0 20px;
   font: 600 var(--t-body) / 1 var(--font-sans);
 }
 
@@ -2477,8 +2399,8 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-actions {
-  gap: 6px;
-  margin-top: 6px;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .ls-app :focus-visible {
@@ -2486,11 +2408,11 @@ body.reduce-motion .ls-app *::after {
   outline-offset: 1px;
 }
 
-/* Inputs: a darker line than the rows around them, so they read as places to type. */
+/* Inputs: the one firm edge on the screen, so they read as places to type. */
 .ls-app .ls-input,
 .ls-app .ls-tree-search {
   min-height: var(--control-height);
-  padding: 0 10px;
+  padding: 0 12px;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-input);
   background: var(--color-surface);
@@ -2505,7 +2427,7 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-tree-search {
-  padding: 0 2px 0 8px;
+  padding: 0 2px 0 10px;
 }
 
 .ls-app .ls-tree-search:focus-within {
@@ -2514,46 +2436,42 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-tree-search button {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
 }
 
 .ls-app .ls-field {
-  gap: 4px;
+  gap: 6px;
 }
 
 .ls-app .ls-form {
-  gap: 14px;
+  gap: 16px;
 }
 
-/* Segmented choices: one outlined strip, the chosen one filled. */
+/* Segmented choices: macOS's gray strip, the chosen one filled blue. */
 .ls-app .ls-segmented legend {
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
 .ls-app .ls-segmented-options {
-  gap: 0;
-  padding: 0;
-  border: 1px solid var(--color-border-strong);
+  gap: 2px;
+  padding: 2px;
+  border: 0;
   border-radius: var(--radius-input);
-  background: var(--color-surface);
+  background: var(--color-control);
   overflow: hidden;
 }
 
 .ls-app .ls-segment span {
-  min-height: calc(var(--control-height) - 2px);
-  padding: 0 10px;
-  border-radius: 0;
+  min-height: calc(var(--control-height) - 4px);
+  padding: 0 12px;
+  border-radius: calc(var(--radius-input) - 2px);
   color: var(--color-text);
   font-size: var(--t-small);
 }
 
-.ls-app .ls-segment + .ls-segment span {
-  border-left: 1px solid var(--color-border);
-}
-
 .ls-app .ls-segment span:hover {
-  background: var(--color-surface-sunken);
+  background: var(--color-control-hover);
 }
 
 .ls-app .ls-segment input:checked + span {
@@ -2566,20 +2484,20 @@ body.reduce-motion .ls-app *::after {
 
 /* Chips, messages, notes. */
 .ls-app .ls-chip {
-  padding: 1px 6px;
-  border: 1px solid var(--color-border);
-  border-radius: 3px;
-  background: var(--color-surface);
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--color-control);
   color: var(--color-text-secondary);
   font-size: var(--t-micro);
 }
 
 .ls-app .ls-message {
-  gap: 8px;
-  margin-bottom: 10px;
-  padding: 8px 12px;
-  border: 1px solid var(--color-border);
-  border-left: 3px solid var(--color-text);
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 0;
+  border-left: 3px solid var(--color-primary);
   border-radius: var(--radius-input);
   background: var(--color-surface-sunken);
 }
@@ -2590,49 +2508,50 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-tree-note {
-  margin: 0 0 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--color-border);
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 0;
   border-radius: var(--radius-input);
   background: var(--color-surface-sunken);
 }
 
 .ls-app .ls-toolbar {
-  gap: 8px 12px;
-  margin-bottom: 10px;
+  gap: 10px 14px;
+  margin-bottom: 12px;
 }
 
 .ls-app .ls-disclosure {
-  margin: 10px 0;
+  margin: 12px 0;
 }
 
 .ls-app .ls-disclosure > summary {
-  min-height: 28px;
+  min-height: 32px;
   gap: 8px;
 }
 
 .ls-app .ls-bar-idle {
-  min-height: 36px;
-  padding: 0 12px;
+  min-height: 44px;
+  padding: 0 14px;
   border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius-button);
   background: none;
 }
 
-/* Switches: smaller, square-ended tracks; filled blue when on. */
+/* Switches: macOS's pill, filled blue when on. */
 .ls-app .ls-switch {
   display: flex;
   flex-direction: row-reverse;
   justify-content: space-between;
   width: 100%;
   min-height: var(--control-height);
-  gap: 10px;
+  gap: 12px;
   font: 500 var(--t-body) var(--font-sans);
 }
 
 .ls-app .ls-switch-track {
-  width: 30px;
-  height: 18px;
+  flex: none;
+  width: 36px;
+  height: 20px;
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--color-switch-off);
@@ -2642,10 +2561,10 @@ body.reduce-motion .ls-app *::after {
 .ls-app .ls-switch-thumb {
   top: 2px;
   left: 2px;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   background: var(--white);
-  box-shadow: none;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
 }
 
 .ls-app .ls-switch[aria-checked='true'] .ls-switch-track,
@@ -2657,7 +2576,7 @@ body.reduce-motion .ls-app *::after {
 .ls-app .ls-switch[aria-checked='true'] .ls-switch-thumb,
 .ls-app .ls-switch-button[aria-checked='true'] .ls-switch-thumb,
 .ls-app .ls-tree-state[data-state='on'] .ls-switch-thumb {
-  transform: translateX(12px);
+  transform: translateX(16px);
 }
 
 .ls-app .ls-deck-switch[data-state='mixed'] .ls-switch-track,
@@ -2667,18 +2586,18 @@ body.reduce-motion .ls-app *::after {
 
 .ls-app .ls-deck-switch[data-state='mixed'] .ls-switch-thumb,
 .ls-app .ls-tree-state[data-state='mixed'] .ls-switch-thumb {
-  transform: translateX(6px);
+  transform: translateX(8px);
 }
 
+/* Off in the dark, a gray thumb on a gray track; on, a white thumb on blue. */
 .night-mode .ls-app .ls-switch-thumb {
-  background: var(--color-text);
+  background: #c7c7cc;
 }
 
-/* On a light blue track the thumb goes dark, so it stays easy to see. */
 .night-mode .ls-app .ls-switch[aria-checked='true'] .ls-switch-thumb,
 .night-mode .ls-app .ls-switch-button[aria-checked='true'] .ls-switch-thumb,
 .night-mode .ls-app .ls-tree-state[data-state='on'] .ls-switch-thumb {
-  background: var(--color-on-primary);
+  background: var(--white);
 }
 
 .ls-app .ls-deck-row .ls-row-switch {
@@ -2690,34 +2609,35 @@ body.reduce-motion .ls-app *::after {
   flex-direction: row-reverse;
 }
 
-/* The pinned bar under a list: a hard line above it, no shadow. */
+/* The pinned bar under a list: Finder's status bar, a faint line above it. */
 .ls-app .ls-bar {
-  gap: 6px 10px;
-  margin: 12px -18px -14px;
-  padding: 8px 18px;
-  border-top: 1px solid var(--color-border-strong);
+  gap: 8px 12px;
+  margin: 16px -22px -18px;
+  padding: 10px 22px;
+  border-top: 1px solid var(--color-border);
   border-radius: 0 0 var(--radius-card) var(--radius-card);
   background: var(--color-surface-sunken);
   box-shadow: none;
 }
 
-/* ── Decks: Today in one bordered strip ── */
+/* ── Decks: Today in one strip ── */
 
 .ls-app .ls-now {
   display: grid;
-  grid-template-columns: minmax(260px, 5fr) minmax(300px, 7fr);
+  grid-template-columns: minmax(280px, 5fr) minmax(320px, 7fr);
   gap: 0;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
+  overflow: hidden;
 }
 
 .ls-app .ls-now-do,
 .ls-app .ls-now-next {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 14px;
+  gap: 6px;
+  padding: 14px 18px;
   border-radius: 0;
   background: none;
   box-shadow: none;
@@ -2728,7 +2648,7 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-now-next {
-  border-left: 1px solid var(--color-border);
+  border-left: 1px solid var(--color-border-subtle);
   background: var(--color-surface-sunken);
 }
 
@@ -2755,7 +2675,7 @@ body.reduce-motion .ls-app *::after {
 
 .ls-app .ls-now-do .ls-btn-start,
 .ls-app .ls-now-do .ls-bar-idle {
-  margin-top: 4px;
+  margin-top: 8px;
 }
 
 .ls-app .ls-now-parts {
@@ -2770,8 +2690,8 @@ body.reduce-motion .ls-app *::after {
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: baseline;
-  column-gap: 6px;
-  padding: 0 10px;
+  column-gap: 8px;
+  padding: 0 14px;
   border-left: 1px solid var(--color-border);
 }
 
@@ -2795,23 +2715,23 @@ body.reduce-motion .ls-app *::after {
   grid-row: 1;
   grid-column: 1;
   color: var(--color-text);
-  font-size: 20px;
+  font-size: 24px;
   line-height: 1.2;
 }
 
 .ls-app .ls-now-what {
   grid-column: 1 / -1;
   color: var(--color-text-secondary);
-  font-size: var(--t-micro);
+  font-size: var(--t-small);
 }
 
 /* A wide monitor: Today stays put on the left while the tree scrolls beside it. */
 @media (min-width: 1700px) {
   .ls-app .ls-decks {
     display: grid;
-    grid-template-columns: clamp(340px, 20vw, 480px) minmax(0, 1fr);
+    grid-template-columns: clamp(360px, 20vw, 500px) minmax(0, 1fr);
     align-items: start;
-    gap: 20px;
+    gap: 24px;
   }
 
   .ls-app .ls-decks-side {
@@ -2825,7 +2745,7 @@ body.reduce-motion .ls-app *::after {
   }
 
   .ls-app .ls-decks .ls-now-next {
-    border-top: 1px solid var(--color-border);
+    border-top: 1px solid var(--color-border-subtle);
     border-left: 0;
   }
 }
@@ -2836,34 +2756,34 @@ body.reduce-motion .ls-app *::after {
   }
 
   .ls-app .ls-now-next {
-    border-top: 1px solid var(--color-border);
+    border-top: 1px solid var(--color-border-subtle);
     border-left: 0;
   }
 }
 
 /* ── Decks: the tree as Finder's list view ──
-   A header with the column names over a hard line, then one line per deck or
+   A header with the column names over a faint line, then one line per deck or
    lesson in alternating stripes. Names and their fuller names share the line;
    numbers sit in right-aligned columns; the switch is the last column. */
 
 .ls-app {
-  --tree-num: 64px;
-  --tree-actions: 108px;
-  --tree-state: 92px;
+  --tree-num: 84px;
+  --tree-actions: 132px;
+  --tree-state: 136px;
 }
 
 .ls-app .ls-tree-head {
   display: flex;
   align-items: center;
   gap: 0;
-  min-height: 26px;
-  padding: 0 8px 0 24px;
-  border: 1px solid var(--color-border);
-  border-bottom-color: var(--color-border-strong);
-  border-radius: var(--radius-input) var(--radius-input) 0 0;
-  background: var(--color-surface-sunken);
+  min-height: 32px;
+  padding: 0 10px 0 30px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 0;
+  background: none;
   color: var(--color-text-secondary);
-  font: 600 var(--t-micro) / 1 var(--font-sans);
+  font: 500 var(--t-small) / 1 var(--font-sans);
   letter-spacing: 0;
   text-transform: none;
 }
@@ -2881,27 +2801,26 @@ body.reduce-motion .ls-app *::after {
 .ls-app .ls-tree-head .ls-tree-num {
   justify-content: flex-end;
   width: var(--tree-num);
-  padding-right: 8px;
-  border-left: 1px solid var(--color-border);
+  padding-right: 10px;
+  border-left: 1px solid var(--color-border-subtle);
 }
 
 .ls-app .ls-tree-head .ls-tree-gap {
   width: var(--tree-actions);
-  border-left: 1px solid var(--color-border);
+  border-left: 1px solid var(--color-border-subtle);
 }
 
 .ls-app .ls-tree-head .ls-tree-state {
   width: var(--tree-state);
   margin: 0;
-  padding-left: 8px;
-  border-left: 1px solid var(--color-border);
+  padding-left: 10px;
+  border-left: 1px solid var(--color-border-subtle);
   font: inherit;
 }
 
 .ls-app .ls-tree {
-  border: 1px solid var(--color-border);
-  border-top: 0;
-  border-radius: 0 0 var(--radius-input) var(--radius-input);
+  border: 0;
+  border-radius: 0;
 }
 
 .ls-app .ls-tree-row {
@@ -2911,9 +2830,9 @@ body.reduce-motion .ls-app *::after {
   gap: 0;
   min-height: var(--row-height);
   margin: 0;
-  padding-right: 8px;
+  padding-right: 10px;
   border: 0;
-  border-radius: 0;
+  border-radius: 6px;
   background: var(--color-surface);
 }
 
@@ -2921,27 +2840,27 @@ body.reduce-motion .ls-app *::after {
   background: var(--color-stripe);
 }
 
-/* A top-level deck starts a new block: a hard line above it and its name in bold. */
+/* A top-level deck starts a new block: a little room above it and its name in bold. */
 .ls-app .ls-tree > .ls-tree-row[data-depth='0'] {
-  margin-top: 0;
-  border-top: 1px solid var(--color-border);
+  margin-top: 10px;
+  border-top: 0;
 }
 
 .ls-app .ls-tree > .ls-tree-row:first-child {
-  border-top: 0;
+  margin-top: 4px;
 }
 
 .ls-app .ls-tree-row:hover,
 .ls-app .ls-tree > .ls-tree-row:nth-child(even):hover {
-  background: var(--color-primary-tint);
+  background: var(--color-row-hover);
 }
 
 .ls-app .ls-tree-fold {
-  width: 20px;
+  width: 26px;
   height: var(--row-height);
   border-radius: 0;
   box-shadow: none;
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .ls-app .ls-tree-switch {
@@ -2956,13 +2875,20 @@ body.reduce-motion .ls-app *::after {
 
 .ls-app .ls-tree-name {
   flex: 1 1 0;
-  gap: 6px;
+  gap: 10px;
   min-width: 0;
-  padding: 0 4px 0 2px;
+  padding: 0 6px 0 2px;
 }
 
 .ls-app .ls-tree-name > .ls-ico {
+  width: 1.25em;
+  height: 1.25em;
   color: var(--color-text-secondary);
+}
+
+/* Finder's light-blue folders. */
+.ls-app .ls-tree-folder .ls-tree-name > .ls-ico {
+  color: var(--color-folder);
 }
 
 /* Name, fuller name and lesson count on one line; what doesn't fit is cut short. */
@@ -2971,7 +2897,7 @@ body.reduce-motion .ls-app *::after {
   flex: 1 1 0;
   flex-direction: row;
   align-items: baseline;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -3055,7 +2981,7 @@ body.reduce-motion .ls-app *::after {
 
 .ls-app .ls-tree-num {
   width: var(--tree-num);
-  padding-right: 8px;
+  padding-right: 10px;
   color: var(--color-text);
   text-align: right;
 }
@@ -3071,16 +2997,18 @@ body.reduce-motion .ls-app *::after {
 
 .ls-app .ls-tree-state {
   width: var(--tree-state);
-  gap: 6px;
-  padding-left: 8px;
-  font: 500 var(--t-micro) / 1.2 var(--font-sans);
+  gap: 8px;
+  padding-left: 10px;
+  color: var(--color-text-secondary);
+  font: 500 var(--t-small) / 1.2 var(--font-sans);
+  white-space: nowrap;
 }
 
 /* Study and Cards sit in the column before the switch, over the button's gap. */
 .ls-app .ls-tree-actions {
   position: absolute;
   top: 50%;
-  right: calc(8px + var(--tree-state));
+  right: calc(10px + var(--tree-state));
   width: var(--tree-actions);
   justify-content: flex-end;
   gap: 0;
@@ -3088,15 +3016,15 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-tree-actions .ls-btn {
-  min-height: 24px;
-  padding: 0 6px;
+  min-height: 30px;
+  padding: 0 8px;
   color: var(--color-text-secondary);
-  font-size: var(--t-micro);
+  font-size: var(--t-small);
 }
 
 .ls-app .ls-tree-row:hover .ls-tree-actions .ls-btn,
 .ls-app .ls-tree-actions .ls-btn:focus-visible {
-  color: var(--color-text);
+  color: var(--color-link);
 }
 
 .ls-app .ls-tree-row.ls-off .ls-item-name,
@@ -3109,18 +3037,285 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-tree-about {
-  margin-top: 6px;
+  margin-top: 10px;
 }
 
 .ls-app .ls-tree-about summary {
-  min-height: 28px;
+  min-height: 32px;
+}
+
+/* ── Decks as tiles (2026-11-30) ──
+   The same tree, its lessons drawn as tiles: each folder keeps its list row as
+   a heading (fold, counts, switch), and its lessons sit under it in a grid that
+   fills the width. The whole tile is the switch; Study and Cards sit in its
+   bottom-left corner. */
+
+.ls-app .ls-tiles-view {
+  margin-top: 4px;
+}
+
+.ls-app .ls-tile-section + .ls-tile-section {
+  margin-top: 6px;
+}
+
+.ls-app .ls-tile-heading > .ls-tree-row,
+.ls-app .ls-tile-heading > .ls-tree-row[data-depth='0'] {
+  margin-top: 0;
+}
+
+.ls-app .ls-tile-section:has(> .ls-tile-heading > .ls-tree-row[data-depth='0']) {
+  margin-top: 14px;
+}
+
+.ls-app .ls-tile-section:first-child {
+  margin-top: 0;
+}
+
+/* No column header over tiles, so each folder's counts say what they are. */
+.ls-app .ls-tile-heading .ls-tree-nums {
+  gap: 16px;
+}
+
+.ls-app .ls-tile-heading .ls-tree-num {
+  width: auto;
+  min-width: 0;
+  padding-right: 0;
+  white-space: nowrap;
+}
+
+.ls-app .ls-tile-heading .ls-tree-lab {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  color: var(--color-text-secondary);
+  font-family: var(--font-sans);
+}
+
+.ls-app .ls-tile-more {
+  margin: 8px 0 0 calc(30px + (var(--depth, 1) - 1) * 24px);
+  color: var(--color-text-secondary);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+  margin: 8px 0 14px calc(30px + (var(--depth, 1) - 1) * 24px);
+  padding: 0;
+  list-style: none;
+}
+
+.ls-app .ls-tile {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.ls-app .ls-tile.ls-off {
+  background: none;
+}
+
+.ls-app .ls-tile-switch {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  min-height: 168px;
+  margin: 0;
+  padding: 14px 14px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out);
+}
+
+.ls-app .ls-tile-switch:hover {
+  border-color: var(--color-switch-mixed);
+  background: var(--color-row-hover);
+}
+
+.ls-app .ls-tile-plain {
+  cursor: default;
+}
+
+.ls-app .ls-tile-plain:hover {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+}
+
+/* Off: the tile sinks into the panel and its name goes gray, as an off row does. */
+.ls-app .ls-tile.ls-off .ls-tile-switch {
+  background: var(--color-surface-sunken);
+  box-shadow: none;
+}
+
+.ls-app .ls-tile.ls-off .ls-tile-switch:hover {
+  background: var(--color-row-hover);
+}
+
+.ls-app .ls-tile.ls-off .ls-tile-name,
+.ls-app .ls-tile.ls-off .ls-tile-num .ls-num {
+  color: var(--color-text-secondary);
+}
+
+.ls-app .ls-tile-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  color: var(--color-text-secondary);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-tile-top > .ls-ico {
+  width: 1.4em;
+  height: 1.4em;
+}
+
+.ls-app .ls-tile-top .ls-order {
+  color: var(--color-text-secondary);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-tile-name {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--color-text);
+  font: 600 var(--t-body) / 1.3 var(--font-sans);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.ls-app .ls-tile-sub {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--t-small);
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ls-app .ls-tile-nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: auto;
+  padding-top: 6px;
+  color: var(--color-text-secondary);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-tile-num .ls-num {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.ls-app .ls-tile-num.ls-zero .ls-num {
+  color: var(--color-text-quiet);
+  font-weight: 400;
+}
+
+.ls-app .ls-tile-state {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 34px;
+  margin-top: 4px;
+  color: var(--color-text-secondary);
+  font: 500 var(--t-small) / 1.2 var(--font-sans);
+  white-space: nowrap;
+}
+
+.ls-app .ls-tile-state .ls-switch-track {
+  position: relative;
+  display: inline-block;
+}
+
+.ls-app .ls-tile-state .ls-switch-thumb {
+  position: absolute;
+  transition: transform var(--dur-micro) var(--ease-out);
+}
+
+.ls-app .ls-tile-state[data-state='on'] .ls-switch-track {
+  background: var(--color-primary);
+}
+
+.ls-app .ls-tile-state[data-state='on'] .ls-switch-thumb {
+  transform: translateX(16px);
+}
+
+.night-mode .ls-app .ls-tile-state[data-state='on'] .ls-switch-thumb {
+  background: var(--white);
+}
+
+.ls-app .ls-tile-actions {
+  position: absolute;
+  bottom: 10px;
+  left: 6px;
+  display: flex;
+  gap: 0;
+}
+
+.ls-app .ls-tile-actions .ls-btn {
+  min-height: 32px;
+  padding: 0 8px;
+  color: var(--color-text-secondary);
+  font-size: var(--t-small);
+}
+
+.ls-app .ls-tile:hover .ls-tile-actions .ls-btn,
+.ls-app .ls-tile-actions .ls-btn:focus-visible {
+  color: var(--color-link);
+}
+
+/* Phone: two tiles a row, and each level steps in a little instead of a whole fold's width. */
+@media (max-width: 640px) {
+  .ls-app .ls-tiles {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 8px;
+    margin-left: calc(var(--depth, 1) * 8px);
+  }
+
+  .ls-app .ls-tile-more {
+    margin-left: calc(var(--depth, 1) * 8px);
+  }
+
+  .ls-app .ls-tile-switch {
+    min-height: 150px;
+    padding: 12px 10px 8px;
+  }
+
+  .ls-app .ls-tile-nums {
+    gap: 0 8px;
+  }
+
+  .ls-app .ls-tile-heading .ls-tree-nums {
+    gap: 0 10px;
+  }
+
+  /* No room for Study and Cards beside the switch; a long press or right-click still has them. */
+  .ls-app .ls-tile-actions {
+    display: none;
+  }
 }
 
 /* ── Cards: the folder tree beside the open folder ── */
 
 .ls-app .ls-split {
-  grid-template-columns: clamp(260px, 22vw, 440px) minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: clamp(300px, 24vw, 480px) minmax(0, 1fr);
+  gap: 20px;
 }
 
 @media (max-width: 900px) {
@@ -3130,12 +3325,12 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-split-side {
-  gap: 8px;
+  gap: 10px;
 }
 
 .ls-app .ls-ftree-list {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-input);
+  border: 0;
+  border-radius: 0;
 }
 
 .ls-app .ls-ftree-list .ls-ftree-list {
@@ -3143,13 +3338,22 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-ftree-section > .ls-overline {
-  margin: 10px 0 4px 4px;
+  margin: 14px 0 6px 6px;
 }
 
 .ls-app .ls-ftree-row {
   min-height: var(--row-height);
-  padding-right: 6px;
-  border-top: 1px solid var(--color-border-subtle);
+  padding-right: 8px;
+  border-top: 0;
+  border-radius: 6px;
+}
+
+.ls-app .ls-ftree-row:hover {
+  background: var(--color-row-hover);
+}
+
+.ls-app .ls-ftree-row .ls-ico {
+  color: var(--color-folder);
 }
 
 .ls-app .ls-ftree-list > li:first-child > .ls-ftree-row {
@@ -3161,19 +3365,26 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-ftree-row .ls-tree-fold {
-  width: 20px;
+  width: 26px;
   height: var(--row-height);
 }
 
 .ls-app .ls-ftree-open {
   min-height: calc(var(--row-height) - 2px);
-  padding: 0 4px;
-  border-radius: 0;
+  padding: 0 6px;
+  border-radius: 6px;
 }
 
+/* The open folder: Finder's selected row, blue with white text. */
 .ls-app .ls-ftree-open[aria-current='true'] {
-  background: var(--color-primary-tint);
-  box-shadow: inset 3px 0 0 var(--color-primary);
+  background: var(--color-primary);
+  box-shadow: none;
+  color: var(--color-on-primary);
+}
+
+.ls-app .ls-ftree-open[aria-current='true'] *,
+.ls-app .ls-ftree-open[aria-current='true'] .ls-ico {
+  color: var(--color-on-primary);
 }
 
 .ls-app .ls-ftree-row .ls-switch-button {
@@ -3215,10 +3426,10 @@ body.reduce-motion .ls-app *::after {
    search and its filters on the next. */
 .ls-app .ls-open-head {
   display: grid;
-  gap: 6px;
-  margin-bottom: 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--color-border);
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 0;
   border-left: 3px solid var(--color-primary);
   border-radius: var(--radius-input);
   background: var(--color-surface-sunken);
@@ -3244,8 +3455,8 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-open-top .ls-crumb {
-  min-height: 26px;
-  padding: 0 4px;
+  min-height: 30px;
+  padding: 0 6px;
   border-radius: var(--radius-input);
   font-size: var(--t-small);
 }
@@ -3282,7 +3493,7 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-open-top .ls-folder-by select {
-  min-height: 28px;
+  min-height: 32px;
   font-size: var(--t-small);
 }
 
@@ -3352,26 +3563,26 @@ body.reduce-motion .ls-app *::after {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  min-height: 28px;
+  min-height: 34px;
   padding: 0 8px 0 0;
-  border: 1px solid var(--color-border);
-  border-bottom-color: var(--color-border-strong);
-  border-radius: var(--radius-input) var(--radius-input) 0 0;
-  background: var(--color-surface-sunken);
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 0;
+  background: none;
 }
 
 .ls-app .ls-col-label {
   display: none;
   color: var(--color-text-secondary);
-  font: 600 var(--t-micro) / 1 var(--font-sans);
+  font: 500 var(--t-small) / 1 var(--font-sans);
 }
 
 .ls-app .ls-select-all {
-  gap: 8px;
-  min-height: 28px;
+  gap: 10px;
+  min-height: 34px;
   padding-left: 10px;
   color: var(--color-text-secondary);
-  font: 600 var(--t-micro) / 1 var(--font-sans);
+  font: 500 var(--t-small) / 1 var(--font-sans);
 }
 
 .ls-app .ls-result-section {
@@ -3379,22 +3590,22 @@ body.reduce-motion .ls-app *::after {
 }
 
 .ls-app .ls-results-list .ls-list {
-  border-top: 0;
+  border: 0;
   border-radius: 0;
 }
 
 .ls-app .ls-results-list .ls-result-section:last-of-type .ls-list {
-  border-radius: 0 0 var(--radius-input) var(--radius-input);
+  border-radius: 0;
 }
 
 /* A deck's band over its cards: its path in gray, its own name in ink. */
 .ls-app .ls-results-list .ls-section-heading {
-  margin: 0;
-  padding: 3px 10px;
-  border: 1px solid var(--color-border);
-  border-top: 0;
+  margin: 8px 0 2px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
   background: var(--color-surface-sunken);
-  font: 600 var(--t-micro) / 1.4 var(--font-sans);
+  font: 600 var(--t-small) / 1.4 var(--font-sans);
 }
 
 .ls-app .ls-results-list .ls-section-path {
@@ -3405,15 +3616,22 @@ body.reduce-motion .ls-app *::after {
 .ls-app .ls-card-row {
   display: block;
   padding: 0;
-  border-top: 1px solid var(--color-border-subtle);
+  border-top: 0;
+}
+
+.ls-app .ls-card-row > .ls-card-head {
+  border-radius: 6px;
 }
 
 .ls-app .ls-card-row:nth-child(even) > .ls-card-head {
   background: var(--color-stripe);
 }
 
-.ls-app .ls-card-row.ls-picked > .ls-card-head,
 .ls-app .ls-card-row > .ls-card-head:hover {
+  background: var(--color-row-hover);
+}
+
+.ls-app .ls-card-row.ls-picked > .ls-card-head {
   background: var(--color-primary-tint);
 }
 
@@ -3423,15 +3641,15 @@ body.reduce-motion .ls-app *::after {
 
 /* A small, quiet box; it darkens on hover and fills when ticked. */
 .ls-app .ls-card-pick {
-  width: 30px;
+  width: 36px;
   height: auto;
   margin: 0;
 }
 
 .ls-app .ls-card-pick input,
 .ls-app .ls-select-all input {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   opacity: 0.55;
 }
 
@@ -3446,9 +3664,9 @@ body.reduce-motion .ls-app *::after {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 2px 10px;
+  gap: 2px 12px;
   min-height: 0;
-  padding: 5px 4px 5px 0;
+  padding: 8px 4px 8px 0;
   border-radius: 0;
   background: none;
 }
@@ -3459,10 +3677,10 @@ body.reduce-motion .ls-app *::after {
 
 .ls-app .ls-thumb {
   grid-row: span 2;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--color-border);
-  border-radius: 3px;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
 }
 
 .ls-app .ls-card-text {
@@ -3479,7 +3697,7 @@ body.reduce-motion .ls-app *::after {
 .ls-app .ls-card-question {
   color: var(--color-text);
   font-size: var(--t-body);
-  line-height: 1.35;
+  line-height: 1.4;
   -webkit-line-clamp: 1;
 }
 
@@ -3487,7 +3705,7 @@ body.reduce-motion .ls-app *::after {
   overflow: hidden;
   color: var(--color-text-secondary);
   font-size: var(--t-small);
-  line-height: 1.35;
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3499,8 +3717,8 @@ body.reduce-motion .ls-app *::after {
   min-width: 0;
   overflow: hidden;
   color: var(--color-text-secondary);
-  font-size: var(--t-micro);
-  line-height: 1.35;
+  font-size: var(--t-small);
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3542,27 +3760,28 @@ body.reduce-motion .ls-app *::after {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  padding: 0 5px;
-  border: 1px solid var(--color-border);
-  border-radius: 3px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--color-control);
   color: var(--color-text-secondary);
   font-size: var(--t-micro);
-  line-height: 18px;
+  line-height: 22px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .ls-app .ls-card-more {
   align-self: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   margin-right: 4px;
   border-radius: var(--radius-input);
 }
 
 .ls-app .ls-card-detail {
-  padding: 4px 12px 12px 30px;
-  border-top: 1px dashed var(--color-border);
+  padding: 6px 14px 14px 36px;
+  border-top: 0;
 }
 
 /* Wide enough: Card | Type | Next review | Tags, each two lines, under a header. */
@@ -3589,7 +3808,7 @@ body.reduce-motion .ls-app *::after {
 
   .ls-app .ls-card-summary:has(> .ls-thumb) {
     grid-template-columns:
-      34px minmax(0, 1fr) minmax(120px, 0.4fr) minmax(150px, 0.5fr)
+      44px minmax(0, 1fr) minmax(120px, 0.4fr) minmax(150px, 0.5fr)
       minmax(100px, 0.4fr);
   }
 
@@ -3630,14 +3849,14 @@ body.reduce-motion .ls-app *::after {
   }
 
   .ls-app .ls-card-sub {
-    font-size: var(--t-micro);
+    font-size: var(--t-small);
   }
 }
 
 /* ── Settings ── */
 
 .ls-app .ls-settings {
-  gap: 12px;
+  gap: 16px;
 }
 
 .ls-app .ls-settings > .ls-section {
@@ -3728,8 +3947,7 @@ body.reduce-motion .ls-app *::after {
   }
 
   .ls-app .ls-tree {
-    border-top: 1px solid var(--color-border);
-    border-radius: var(--radius-input);
+    border-top: 0;
   }
 
   .ls-app .ls-tree-row {
@@ -3756,7 +3974,7 @@ body.reduce-motion .ls-app *::after {
     flex: 1 1 100%;
     flex-wrap: wrap;
     gap: 0 10px;
-    padding: 0 92px 0 24px;
+    padding: 0 116px 0 24px;
     font-size: var(--t-micro);
   }
 
@@ -4086,11 +4304,12 @@ body.reduce-motion .ls-app *::after {
   container-name: decks;
 }
 
-/* Decks: a long tree splits into two columns at a deck or top folder. */
-@container decks (min-width: 1500px) {
+/* Decks: a long tree splits into two columns at a deck or top folder, once
+   each column has room for its name, three counts and the switch at 16px. */
+@container decks (min-width: 1900px) {
   .ls-app .ls-tree-splits {
     columns: 2;
-    column-gap: 40px;
+    column-gap: 48px;
   }
 
   .ls-app .ls-tree-splits > .ls-tree-row {
@@ -4112,11 +4331,11 @@ body.reduce-motion .ls-app *::after {
   }
 
   .ls-app .ls-tree-splits .ls-tree-name {
-    flex-basis: 120px;
+    flex-basis: 180px;
   }
 
   .ls-app .ls-tree-splits .ls-tree-nums {
-    gap: 10px;
+    gap: 14px;
   }
 
   .ls-app .ls-tree-splits .ls-tree-num {
@@ -4132,7 +4351,7 @@ body.reduce-motion .ls-app *::after {
     clip-path: none;
     color: var(--color-text-secondary);
     font-family: var(--font-sans);
-    font-size: var(--t-micro);
+    font-size: var(--t-small);
   }
 }
 
@@ -4222,7 +4441,7 @@ body.reduce-motion .ls-app *::after {
   z-index: 2;
   margin: 0 -18px -14px;
   padding: 8px 18px;
-  border-top: 1px solid var(--color-border-strong);
+  border-top: 1px solid var(--color-border);
   border-radius: 0 0 var(--radius-card) var(--radius-card);
   background: var(--color-surface-sunken);
 }

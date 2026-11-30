@@ -41,6 +41,8 @@ The plan is `/Users/kylematsunaka/test/plans/2026-11-10-med-curriculum-addon.md`
   - **Columns on wide screens:** the deck tree splits in two, an opened card sits beside the list, Add puts question beside answer with Add card always in view, and Settings runs in two columns. On a phone the folder tree folds to one line.
   - **Settings** lists the keyboard shortcuts with a switch to turn the card menu and keys off, and shows what is used (counted on this computer only).
   - **Missed and Flagged** filters; deck folders say "to study", the same figure Today and Start use.
+- **Finder look (2026-11-30):** Finder's grays and blue, with Start in orange. Faint separators and a light shadow under the panel replace the dark 1px borders; text is 16px and rows 40px.
+  - **List or tiles:** Decks has a View switch. Tiles keep each folder's row as a heading and lay its lessons out as tiles beneath it; the whole tile is the switch. The choice is remembered.
 
 ## Try it in Anki
 
