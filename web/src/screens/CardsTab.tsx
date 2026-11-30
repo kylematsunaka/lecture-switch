@@ -556,7 +556,7 @@ export function CardsTab({
 
   return (
     <>
-      <h1 className="ls-h1">Cards</h1>
+      <h1 className="ls-visually-hidden">Cards</h1>
       {!inPlace && (
         <>
           {searchForm}

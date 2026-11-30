@@ -61,7 +61,7 @@ export function SettingsView({
 
   return (
     <>
-      <h1 className="ls-h1">Settings</h1>
+      <h1 className="ls-visually-hidden">Settings</h1>
       {actionError !== null && <Message tone="error">{actionError}</Message>}
       <div className="ls-settings">
         <section className="ls-card ls-section" aria-labelledby="ls-home-title">

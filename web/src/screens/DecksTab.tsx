@@ -153,7 +153,7 @@ export function DecksTab({
   if (loaded.state.status === 'loading') {
     return (
       <>
-        <h1 className="ls-h1">Decks</h1>
+        <h1 className="ls-visually-hidden">Decks</h1>
         <SkeletonRows rows={4} label="Loading your decks" />
       </>
     )
@@ -161,7 +161,7 @@ export function DecksTab({
   if (loaded.state.status === 'error') {
     return (
       <>
-        <h1 className="ls-h1">Decks</h1>
+        <h1 className="ls-visually-hidden">Decks</h1>
         <LoadError message={loaded.state.message} onRetry={loaded.reload} />
       </>
     )
@@ -173,7 +173,7 @@ export function DecksTab({
   if (tree.roots.length === 0) {
     return (
       <>
-        <h1 className="ls-h1">Decks</h1>
+        <h1 className="ls-visually-hidden">Decks</h1>
         {message !== null && <p role="alert">{message.text}</p>}
         <FirstRun onAddCard={onAddCard} onImport={() => run(() => api.importDeck())} />
       </>
@@ -429,7 +429,7 @@ export function DecksTab({
 
   return (
     <>
-      <h1 className="ls-h1">Decks</h1>
+      <h1 className="ls-visually-hidden">Decks</h1>
 
       <div className="ls-decks">
         <div className="ls-decks-side">
@@ -451,11 +451,20 @@ export function DecksTab({
                 <button
                   type="button"
                   className="ls-btn ls-btn-start"
+                  title={
+                    tree.roots.length > 1
+                      ? `Start ${formatCount(target.due)} ${plural(target.due, 'card', 'cards')} in ${titleOf(target)}`
+                      : undefined
+                  }
                   onClick={() => run(() => api.study(target.id))}
                 >
-                  <Icon name="play" />
-                  Start {formatCount(target.due)} {plural(target.due, 'card', 'cards')}
-                  {tree.roots.length > 1 && ` in ${titleOf(target)}`}
+                  <span className="ls-now-start-main">
+                    <Icon name="play" />
+                    Start {formatCount(target.due)} {plural(target.due, 'card', 'cards')}
+                  </span>{' '}
+                  {tree.roots.length > 1 && (
+                    <span className="ls-now-start-deck">in {titleOf(target)}</span>
+                  )}
                 </button>
               ) : (
                 <span className="ls-bar-idle">

@@ -53,7 +53,7 @@ export function AddTab({ api, ...settings }: { api: Api } & AddSettings) {
   const decks = useLoad(() => api.decks(), 'decks')
   return (
     <>
-      <h1 className="ls-h1">Add a card</h1>
+      <h1 className="ls-visually-hidden">Add a card</h1>
       {decks.state.status === 'loading' && <SkeletonRows rows={3} label="Loading your decks" />}
       {decks.state.status === 'error' && (
         <LoadError message={decks.state.message} onRetry={decks.reload} />
