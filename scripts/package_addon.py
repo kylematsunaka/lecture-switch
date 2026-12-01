@@ -3,8 +3,10 @@
     (cd web && npm run build)
     uv run python scripts/package_addon.py --notes "What changed, in one line"
 
-Writes dist/lecture_switch-<version>.ankiaddon and dist/latest.json, then
-prints the command that publishes them as a GitHub release. Every installed
+Writes dist/lecture_switch-<version>.ankiaddon, dist/latest.json, and
+dist/lecture_switch.ankiaddon (the same file under a name that never changes,
+so LATEST_DOWNLOAD always fetches the newest version; kylematsunaka.com links
+to it), then prints the command that publishes them as a GitHub release. Every installed
 copy reads latest.json once a day (updates.RELEASE_FEED) and installs a newer
 version when Anki next closes. Bump updates.VERSION (and pyproject.toml's
 version) before packaging a release.
@@ -15,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
 import sys
 import time
 import zipfile
@@ -37,6 +40,9 @@ DIST = ROOT / "dist"
 SKIPPED_PARTS = frozenset({"__pycache__", "user_files", ".DS_Store"})
 SKIPPED_NAMES = frozenset({"meta.json"})
 BUILT_SCREEN = ("web/app.js", "web/app.css")
+# The newest release's file under a fixed name: the link to give people.
+LATEST_NAME = f"{PACKAGE}.ankiaddon"
+LATEST_DOWNLOAD = RELEASE_FEED.removesuffix("latest.json") + LATEST_NAME
 
 
 def release_files(addon: Path) -> list[Path]:
@@ -89,6 +95,7 @@ def build(addon: Path, out: Path, notes: str) -> tuple[Path, Path]:
         + "\n",
         encoding="utf-8",
     )
+    shutil.copyfile(package, out / LATEST_NAME)
     return package, feed
 
 
@@ -101,9 +108,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: notes must be 1 to {MAX_NOTES_CHARS} characters", file=sys.stderr)
         return 1
     package, feed = build(ADDON, args.out, args.notes)
-    print(f"Wrote {package} and {feed}.")
+    latest = package.parent / LATEST_NAME
+    print(f"Wrote {package}, {latest} and {feed}.")
     print("Publish it (this makes the release public):")
-    print(f'  gh release create v{VERSION} "{package}" "{feed}" --notes "{args.notes}"')
+    print(f'  gh release create v{VERSION} "{package}" "{latest}" "{feed}" --notes "{args.notes}"')
     return 0
 
 

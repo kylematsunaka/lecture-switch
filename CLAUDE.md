@@ -90,7 +90,11 @@ inside its container, so measure the box around the thing being laid out.
 - Releases: bump `updates.VERSION` and `pyproject.toml`'s version, `npm run
   build` in `web/`, then `uv run python scripts/package_addon.py --notes "…"`.
   It prints the `gh release create` command; publishing makes the release
-  public, so ask Kyle each time. Installed copies read the feed
+  public, so ask Kyle each time. Every release carries
+  `lecture_switch.ankiaddon` (the same file under a fixed name): the Lecture
+  Switch tile on kylematsunaka.com links to
+  `releases/latest/download/lecture_switch.ankiaddon`, so leave it out and
+  that link breaks. Installed copies read the feed
   (`updates.RELEASE_FEED`) once a day and install a newer version when Anki
   closes; the symlinked development copy never updates itself.
 - The plan and its "As built" record:

@@ -162,6 +162,11 @@ class TestRelease:
         assert release.version == VERSION
         assert release.download.endswith(f"/download/v{VERSION}/{PACKAGE}-{VERSION}.ankiaddon")
         check_package(package.read_bytes(), release)
+        # The same file under a name that never changes, for the download link.
+        assert (package.parent / package_addon.LATEST_NAME).read_bytes() == package.read_bytes()
+        assert package_addon.LATEST_DOWNLOAD.endswith(
+            f"/releases/latest/download/{PACKAGE}.ankiaddon"
+        )
         with zipfile.ZipFile(package) as archive:
             assert sorted(archive.namelist()) == [
                 "__init__.py",
